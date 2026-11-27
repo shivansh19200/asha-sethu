@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { cache, refresh, addHouse, here, distances, flush, queueLength, failedItems } from './eco'
+import { isAsha, session, cache, refresh, addHouse, here, distances, flush, queueLength, failedItems } from './eco'
 import { getLang, Icon } from './ui'
 import { E } from './ecoText'
+import Login from './Login'
 import './eco.css'
 
 // Houses: opens on the dot map. Each dot is a house; tap it to open the house page. Her own position is used for the "You" dot and
@@ -33,7 +34,31 @@ function DotMap({ pos, houses, onPick, e }) {
   )
 }
 
-export default function Houses({ goToScreen, openHouse }) {
+export default function Houses(props) {
+  const [, bump] = useState(0)
+  return isAsha() ? <HousesInner {...props} /> : <HousesGate onDone={() => bump((n) => n + 1)} />
+}
+
+// Not signed in as an ASHA: houses, follow-ups and referrals live on the health centre account, so ask her to sign in.
+function HousesGate({ onDone }) {
+  const e = E[getLang()]
+  const u = session.user()
+  return (
+    <div className="eco-screen">
+      <h1>{e.houses}</h1>
+      {u && u.role !== 'asha' ? (
+        <div className="eco-card"><p>This account is for the care team, not for an ASHA phone.</p><a className="eco-primary" href="#care">Open the care page</a></div>
+      ) : (
+        <>
+          <p>Sign in with your ASHA account to see your houses, map and follow-ups.</p>
+          <Login onDone={onDone} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function HousesInner({ goToScreen, openHouse }) {
   const e = E[getLang()]
   const [data, setData] = useState(cache())
   const [view, setView] = useState('map')

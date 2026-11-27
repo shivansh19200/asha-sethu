@@ -64,7 +64,7 @@ export default function Login({ onDone, onCancel }) {
           <h2>{e.signIn}</h2>
           <label>{e.username}<input autoComplete="username" autoCapitalize="none" value={f.username} onChange={set('username')} /></label>
           <label>{e.password}<input type="password" autoComplete="current-password" value={f.password} onChange={set('password')} /></label>
-          <label>{e.code} <span className="eco-hint">(doctor, supervisor, admin)</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={f.code} onChange={set('code')} /></label>
+          <label>{e.code}: 6 digits <span className="eco-hint">Doctors, supervisors and admins only. The number your authenticator app shows now. Not your password.</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={f.code} onChange={(ev) => setF({ ...f, code: ev.target.value.replace(/\D/g, '').slice(0, 6) })} /></label>
           <button className="eco-primary" disabled={busy || !f.username || !f.password} onClick={submit}>{e.signIn}</button>
         </>
       )}
@@ -79,10 +79,10 @@ export default function Login({ onDone, onCancel }) {
       {step === 'totp' && totp && (
         <>
           <h2>Set up your authenticator app</h2>
-          <p className="eco-hint">Open an authenticator app on your phone and scan this code, or type the key. Then enter the 6-digit code it shows.</p>
+          <p className="eco-hint">Scan this with an authenticator app, or type the long key into the app. Then type the 6-digit number the app shows below. The long key is only for the app, not for this box.</p>
           {qr && <svg className="eco-qr" viewBox={`0 0 ${qr.n + 8} ${qr.n + 8}`} shapeRendering="crispEdges" role="img" aria-label="Authenticator setup code"><rect width="100%" height="100%" fill="#fff" /><path d={qr.d} fill="#000" /></svg>}
           <code className="eco-key">{totp.secret}</code>
-          <label>6-digit code<input inputMode="numeric" maxLength={6} value={code} onChange={(ev) => setCode(ev.target.value)} /></label>
+          <label>6-digit code from the app<input inputMode="numeric" maxLength={6} placeholder="123456" value={code} onChange={(ev) => setCode(ev.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
           <button className="eco-primary" disabled={busy || code.length < 6} onClick={confirm}>Confirm</button>
         </>
       )}

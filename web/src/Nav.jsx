@@ -18,7 +18,7 @@ export default function BottomNav({ current, goToScreen }) {
   const h = HOME_TEXT[getLang()]
   const asha = isAsha()
   const overdue = (asha ? ecoFollowups() : followups()).overdue.length
-  const tabs = asha ? [TABS[0], TABS[1], { screen: 'houses', icon: 'map', label: 'houses' }, TABS[2], TABS[3]] : TABS
+  const tabs = [TABS[0], TABS[1], { screen: 'houses', icon: 'map', label: 'houses' }, TABS[2], TABS[3]]
 
   return (
     <nav className="bottom-nav" aria-label={h.navLabel} style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
