@@ -566,3 +566,85 @@ def test_referral_can_name_the_visit_instead_of_the_case_id(w):
     assert len(r['short_id']) == 6
     assert w.call('asha2', 'referral.create', visit_client_id='v1', share_identity=False)[0] == 403
     assert w.call('asha1', 'referral.create', visit_client_id='nope', share_identity=False)[0] == 400
+
+
+# ---------------- closing the loop on a due case (case.result) and house history ----------------
+def cid_of(w):
+    return w.db.table('cases').select('*').execute().data[0]['id']
+
+
+def test_could_not_go_needs_a_reason_and_moves_the_date_once(w):
+    make_case(w)
+    c = cid_of(w)
+    w.t = NOW + timedelta(days=2)       # overdue
+    code, _ = w.call('asha1', 'case.result', case_id=c, result='could_not_go')
+    assert code == 400
+    r = w.ok('asha1', 'case.result', case_id=c, result='could_not_go', reason='not_home')
+    assert r['next'] == 'rescheduled' and r['missed'] == 1
+    assert rc.case_state(w.db.table('cases').select('*').execute().data[0], w.t) == 'open'   # no longer overdue
+
+
+def test_second_miss_does_not_move_the_date_and_supervisor_sees_it(w):
+    make_case(w)
+    c = cid_of(w)
+    w.t = NOW + timedelta(days=2)
+    w.ok('asha1', 'case.result', case_id=c, result='could_not_go', reason='too_far')
+    w.t = w.t + timedelta(days=2)
+    r = w.ok('asha1', 'case.result', case_id=c, result='could_not_go', reason='other')
+    assert r['next'] == 'supervisor' and r['missed'] == 2
+    items = w.ok('sup', 'supervisor.exceptions')['items']
+    assert len(items) == 1 and items[0]['missed_visits'] == 2
+    assert set(items[0]) <= set(A.SUPERVISOR_VIEW_FIELDS)
+
+
+def test_a_visit_resets_the_missed_count(w):
+    make_case(w)
+    c = cid_of(w)
+    w.t = NOW + timedelta(days=2)
+    w.ok('asha1', 'case.result', case_id=c, result='could_not_go', reason='other')
+    w.t = w.t + timedelta(minutes=5)
+    w.ok('asha1', 'case.result', case_id=c, result='reached')
+    assert A.missed_count(w.db, c) == 0
+
+
+def test_hospital_closes_the_case_and_schedules_erasure(w):
+    make_case(w)
+    c = cid_of(w)
+    r = w.ok('asha1', 'case.result', case_id=c, result='hospital')
+    assert r['next'] == 'done'
+    row = w.db.table('cases').select('*').execute().data[0]
+    assert row['state'] == 'closed' and row['closed_reason'] == 'went_to_hospital'
+    code, _ = w.call('asha1', 'case.result', case_id=c, result='reached')
+    assert code == 409
+
+
+def test_case_result_is_only_for_the_owning_asha(w):
+    make_case(w)
+    c = cid_of(w)
+    code, _ = w.call('asha2', 'case.result', case_id=c, result='hospital')
+    assert code == 404
+    code, _ = w.call('doc', 'case.result', case_id=c, result='hospital')
+    assert code == 403
+    code, _ = w.call('asha1', 'case.result', case_id=c, result='teleport')
+    assert code == 400
+
+
+def test_new_due_is_limited_to_a_week(w):
+    make_case(w)
+    c = cid_of(w)
+    code, _ = w.call('asha1', 'case.result', case_id=c, result='could_not_go', reason='other', new_due=(w.t + timedelta(days=9)).isoformat())
+    assert code == 400
+    r = w.ok('asha1', 'case.result', case_id=c, result='could_not_go', reason='other', new_due=(w.t + timedelta(days=3)).isoformat())
+    assert rc.parse(r['case']['due_at']) == w.t + timedelta(days=3)
+
+
+def test_house_history_lists_visits_newest_first_for_that_house_only(w):
+    make_case(w)
+    w.ok('asha1', 'visit.save', client_id='v2', person_id=P1, level='AMBER', signs=['nb_fever'], checklist_done=True, visit_type='followup')
+    w.ok('asha1', 'house.save', id=H2, house_no='7')
+    w.ok('asha1', 'person.add', id=P2, house_id=H2, kind='mother', age_value=25, age_unit='years')
+    w.ok('asha1', 'visit.save', client_id='v9', person_id=P2, level='GREEN', signs=[], checklist_done=True)
+    h = w.ok('asha1', 'house.history', house_id=H1)
+    assert [v['id'] for v in h['visits']] == ['v2', 'v1'] and all(v['person_code'] for v in h['visits'])
+    code, _ = w.call('asha2', 'house.history', house_id=H1)
+    assert code in (403, 404)

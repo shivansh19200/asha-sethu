@@ -8,6 +8,7 @@ import { StepList } from './Steps'
 import { X } from './i18n'
 import { levelOf } from './floor'
 import Ticket, { ticketText } from './Ticket'
+import ReferralTicket from './ReferralTicket'
 import { getFam } from './family'
 import { Y } from './i18n2'
 import { E } from './ecoText'
@@ -43,12 +44,12 @@ export default function Saved({ visit, goToScreen, openCard }) {
       <div style={{ textAlign: 'left' }}>
         <StepList steps={(visit.doneSteps || []).map((x) => [x.text, 'done'])} t={t} />
       </div>
-      {level !== 'GREEN' && visit.noteText && <button type="button" className="sx-btn" onClick={() => setQr(true)}>{x.qrBtn}</button>}
+      {level !== 'GREEN' && visit.noteText && <button type="button" className="sx-btn" onClick={() => setQr(true)}>{lang === 'hi' ? 'रेफ़रल टिकट' : 'Referral ticket'}</button>}
       {rec && <button type="button" className="sx-btn" onClick={() => openCard(rec.record_id, 'saved')}>{y.hoShow}</button>}
       <button type="button" className="sx-btn" onClick={share}>{t.share}</button>
       <button type="button" className="sx-btn" onClick={() => window.print()}>{t.print}</button>
       <button type="button" className="sx-fill" onClick={() => goToScreen('home')}>{t.done}</button>
-      {qr && <Ticket text={qrText(visit.noteText.en)} onClose={() => setQr(false)} />}
+      {qr && <ReferralTicket visit={visit} level={level} qrText={qrText(visit.noteText.en)} onClose={() => setQr(false)} onShare={share} />}
     </div>
   )
 }

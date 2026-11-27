@@ -19,7 +19,6 @@ export default function Who({ kind, startEco, goToScreen }) {
     <div className="eco-screen">
       <TopRow label={kind === 'mother' ? e.mother : e.newborn} onBack={() => goToScreen('home')} lang={lang} />
       <h1>{e.whoIs}</h1>
-      <p className="eco-hint">{e.pickPerson}</p>
       {people.map((x) => (
         <div key={x.p.id} className="eco-house">
           <div className="eco-person">

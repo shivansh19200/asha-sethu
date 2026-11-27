@@ -11,6 +11,8 @@ import { Icon, getLang } from './ui'
 import { RANK } from './floor'
 import { getRecent, followups, patchRecent, ago, dueAt } from './recent'
 import { HOME_TEXT } from './homeText'
+import { isAsha } from './eco'
+import EcoVisits from './EcoVisits'
 
 // Visits screen: follow-ups that are still open, and every recent visit, with a way to sort them.
 // All data comes from this phone (recent.js). Visits from other phones are found with the patient code.
@@ -85,7 +87,11 @@ function VisitCard({ visit, lang, onFollowup }) {
 }
 
 
-export default function Visits({ goToScreen }) {
+export default function Visits(props) {
+  return isAsha() ? <EcoVisits startEco={props.startEco} openHouse={props.openHouse} /> : <LegacyVisits {...props} />
+}
+
+function LegacyVisits({ goToScreen }) {
   const lang = getLang()
   const m = M[lang]
   const x = X[lang]

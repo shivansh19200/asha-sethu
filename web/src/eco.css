@@ -62,3 +62,31 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color:
 .eco-walk { margin-top: 4px; }
 @media (max-width: 420px) { .eco-screen, .eco-shell { padding: 12px 16px 28px; } .eco-dl { grid-template-columns: 90px 1fr; } .eco-nick { max-width: 100%; } }
 @media (prefers-reduced-motion: no-preference) { .eco-primary, .eco-small, .eco-pill { transition: transform 120ms, opacity 120ms; } .eco-primary:active, .eco-small:active { transform: scale(.97); } }
+
+/* ---- cases, house page, grouped visits ---- */
+.eco-case { background: var(--card); border: 1px solid var(--bds); border-radius: 14px; padding: 12px 14px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.eco-casehead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eco-due { margin-left: auto; font-size: 14px; color: var(--mut); }
+.eco-due.late { color: #b3261e; font-weight: 700; }
+.eco-missed { font-size: 13px; color: var(--ambink); background: var(--ambbg); border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+.eco-sub { font-size: 14px; font-weight: 600; margin-top: 4px; }
+.eco-ok { background: var(--sky); color: var(--skyink); border-radius: 10px; padding: 8px 12px; font-size: 15px; }
+.eco-tabs { display: flex; border: 1px solid var(--bd); border-radius: 12px; overflow: hidden; margin: 8px 0 12px; }
+.eco-tabs button { flex: 1; min-height: 44px; border: 0; background: var(--card); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+.eco-tabs button.on { background: var(--pri); color: var(--onpri); font-weight: 600; }
+.eco-group { margin: 14px 0; }
+.eco-grouphead { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: 0; padding: 6px 0; font: inherit; color: var(--ink); cursor: pointer; text-align: left; }
+.eco-grouphead b { font-size: 18px; }
+.eco-grouphead .eco-meta { font-size: 14px; }
+.eco-hist { list-style: none; margin: 4px 0; padding: 0; border-left: 2px solid var(--bd); }
+.eco-hist li { display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 12px; position: relative; font-size: 15px; }
+.eco-hist li::before { content: ''; position: absolute; left: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--bds); }
+.eco-hist li.h-red::before { background: #b3261e; } .eco-hist li.h-amber::before { background: #d98a00; } .eco-hist li.h-green::before { background: #2e7d4f; }
+.eco-hist .when { margin-left: auto; color: var(--mut); font-size: 13px; }
+.eco-pcard { background: var(--card); border: 1px solid var(--bds); border-radius: 14px; padding: 12px 14px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.eco-empty { text-align: center; padding: 28px 12px; color: var(--mut); }
+.eco-empty b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 6px; }
+.eco-q { width: 28px; height: 28px; min-height: 28px !important; padding: 0 !important; border-radius: 50%; border: 1px solid var(--bd); background: var(--card); color: var(--mut); font: inherit; font-size: 14px; cursor: pointer; }
+.eco-back { background: none; border: 0; color: var(--acc); font: inherit; font-size: 15px; padding: 8px 0; cursor: pointer; }
+.eco-section { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 18px 0 6px; font-weight: 600; }
+.shell > .eco-screen { flex: 1; width: 100%; min-height: 0; }

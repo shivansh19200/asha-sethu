@@ -24,7 +24,7 @@ export default function Refer({ visit, setVisit, goToScreen }) {
   useEffect(() => { call('consent.notice', { lang }).then((r) => (r.ok ? setNotice(r.data.notice) : setOffline(true))) }, [lang])
 
   const finish = (short, shared, queuedOnly) => {
-    setVisit((v) => ({ ...v, referral: { short_id: short, identity_shared: shared, queued: !!queuedOnly },
+    setVisit((v) => ({ ...v, referral: { short_id: short, identity_shared: shared, queued: !!queuedOnly, name: shared ? name.trim() : null },
       sendResult: { sent: true, ok: !queuedOnly }, doneSteps: [...(v.doneSteps || []), { text: queuedOnly ? x.stepWait : x.stepSent, tag: 'done' }] }))
     goToScreen('saved')
   }

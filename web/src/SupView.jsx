@@ -5,10 +5,10 @@ import './eco.css'
 
 const WORDS = {
   en: { title: 'What my supervisor can see', only: 'Only when a follow-up is overdue, your supervisor sees:', never: 'Never:', views: (n) => `Opened ${n} time${n === 1 ? '' : 's'} in the last 30 days.`,
-    f: { case_code: 'A case code', house_no: 'House number', village: 'Village', level: 'Red or Amber', visit_type: 'Type of visit (new or follow-up)', overdue_hours: 'How many hours overdue', asha: 'Which ASHA the case is with', asha_id: '(that ASHA\'s account)', pin: 'The house pin, if you set one', last_events: 'Nudges and joint-visit plans' },
+    f: { case_code: 'A case code', house_no: 'House number', village: 'Village', level: 'Red or Amber', visit_type: 'Type of visit (new or follow-up)', overdue_hours: 'How many hours overdue', missed_visits: 'How many times you could not go', asha: 'Which ASHA the case is with', asha_id: '(that ASHA\'s account)', pin: 'The house pin, if you set one', last_events: 'Nudges and joint-visit plans' },
     n: { names: 'Names', 'danger signs': 'Danger signs', 'what was said in a visit': 'What was said in a visit' }, noRank: 'There is no ranking of ASHAs and nothing here is used for incentives.' },
   hi: { title: 'मेरे सुपरवाइज़र क्या देख सकते हैं', only: 'जब कोई फ़ॉलो-अप देर से हो, तब ही आपके सुपरवाइज़र को दिखता है:', never: 'कभी नहीं:', views: (n) => `पिछले 30 दिनों में ${n} बार खोला गया।`,
-    f: { case_code: 'केस कोड', house_no: 'घर का नंबर', village: 'गाँव', level: 'लाल या पीला', visit_type: 'विज़िट का प्रकार (नई या फ़ॉलो-अप)', overdue_hours: 'कितने घंटे देर', asha: 'केस किस आशा के पास है', asha_id: '(उस आशा का खाता)', pin: 'घर का पिन, अगर आपने लगाया हो', last_events: 'याद दिलाना और साथ-विज़िट की योजना' },
+    f: { case_code: 'केस कोड', house_no: 'घर का नंबर', village: 'गाँव', level: 'लाल या पीला', visit_type: 'विज़िट का प्रकार (नई या फ़ॉलो-अप)', overdue_hours: 'कितने घंटे देर', missed_visits: 'कितनी बार आप जा नहीं सके', asha: 'केस किस आशा के पास है', asha_id: '(उस आशा का खाता)', pin: 'घर का पिन, अगर आपने लगाया हो', last_events: 'याद दिलाना और साथ-विज़िट की योजना' },
     n: { names: 'नाम', 'danger signs': 'ख़तरे के लक्षण', 'what was said in a visit': 'विज़िट में क्या कहा गया' }, noRank: 'आशाओं की कोई रैंकिंग नहीं है और यहाँ कुछ भी प्रोत्साहन राशि के लिए इस्तेमाल नहीं होता।' }
 }
 

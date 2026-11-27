@@ -22,6 +22,7 @@ import { getMode, setMode } from './mode'
 import Care from './Care'
 import CareHome from './CareHome'
 import Houses from './Houses'
+import House from './House'
 import Who from './Who'
 import Refer from './Refer'
 import SupView from './SupView'
@@ -85,6 +86,7 @@ export default function App() {
   const [visit, setVisit] = useState(emptyVisit)
   const [card, setCard] = useState({ id: null, from: 'fhome' })
   const [whoKind, setWhoKind] = useState('mother')
+  const [houseId, setHouseId] = useState(null)
   const screenRef = useRef(screen)
   screenRef.current = screen
 
@@ -144,6 +146,8 @@ export default function App() {
     setScreen(screenName)
   }
 
+  const openHouse = (id) => { setHouseId(id); setScreen('house') }
+
   // A visit for a person who is already in a house (logged-in ASHA). eco = { houseId, personId, personCode, kind, vtype }.
   const startEco = (eco) => {
     localStorage.removeItem('priorCode')
@@ -160,8 +164,9 @@ export default function App() {
   if (screen === 'fcard') return <FamilyCard id={card.id} from={card.from} asha={card.from !== 'fhome' && card.from !== 'receive'} goToScreen={goToScreen} />
   if (screen === 'receive') return <Scan goToScreen={goToScreen} openCard={openCard} />
   if (screen === 'home') return <WithNav current="home" goToScreen={goToScreen}><Home goToScreen={goToScreen} /></WithNav>
-  if (screen === 'visits') return <WithNav current="visits" goToScreen={goToScreen}><Visits goToScreen={goToScreen} /></WithNav>
-  if (screen === 'houses') return <WithNav current="houses" goToScreen={goToScreen}><Houses startEco={startEco} goToScreen={goToScreen} /></WithNav>
+  if (screen === 'visits') return <WithNav current="visits" goToScreen={goToScreen}><Visits goToScreen={goToScreen} startEco={startEco} openHouse={openHouse} /></WithNav>
+  if (screen === 'houses') return <WithNav current="houses" goToScreen={goToScreen}><Houses startEco={startEco} goToScreen={goToScreen} openHouse={openHouse} /></WithNav>
+  if (screen === 'house') return <WithNav current="houses" goToScreen={goToScreen}><House houseId={houseId} startEco={startEco} goToScreen={goToScreen} /></WithNav>
   if (screen === 'who') return <Who kind={whoKind} startEco={startEco} goToScreen={goToScreen} />
   if (screen === 'refer') return <Refer visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'supview') return <SupView goToScreen={goToScreen} />

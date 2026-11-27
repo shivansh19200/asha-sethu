@@ -11,7 +11,7 @@ DEFAULTS = {'erase_days': 7, 'card_max_days': 60, 'due_days': rc.DEFAULT_DUE_DAY
             'distance_provider': 'straight_line'}
 # Exactly what a supervisor can see about a case. The ASHA's "what my supervisor can see" screen is built from this list,
 # and a test checks the supervisor view never returns anything outside it.
-SUPERVISOR_VIEW_FIELDS = ['case_code', 'house_no', 'village', 'level', 'visit_type', 'overdue_hours', 'asha', 'asha_id', 'pin', 'last_events']
+SUPERVISOR_VIEW_FIELDS = ['case_code', 'house_no', 'village', 'level', 'visit_type', 'overdue_hours', 'missed_visits', 'asha', 'asha_id', 'pin', 'last_events']
 NUDGES = {'please_visit_today': 'Please visit today', 'need_help': 'Do you need help with this case?'}
 
 
@@ -267,6 +267,75 @@ def a_house_list(db, u, b, now):
     return {'houses': out}
 
 
+MISSED_REASONS = ('not_home', 'too_far', 'other')
+
+
+def missed_count(db, case_id):
+    """'Could not go' attempts since the last visit on this case."""
+    evs = db.table('case_events').select('kind,at').eq('case_id', case_id).order('at', desc=True).execute().data
+    n = 0
+    for e in evs:
+        if e['kind'] in ('reached', 'reassessed', 'opened'):
+            break
+        if e['kind'] == 'could_not_go':
+            n += 1
+    return n
+
+
+def a_case_result(db, u, b, now):
+    """The ASHA closes the loop on a due case. Three results:
+    reached: noted; the phone then starts the follow-up visit (the visit itself closes or updates the case).
+    could_not_go: needs a reason. First miss moves the date (default tomorrow, at most 7 days away). Second miss does NOT move
+      the date, so the supervisor sees it as overdue.
+    hospital: the family went to hospital; closes the case."""
+    need_role(u, 'asha')
+    c = db.table('cases').select('*').eq('id', clean_id(b.get('case_id'))).execute().data
+    if not c or c[0]['asha_id'] != u['id']:
+        raise Fail('Case not found.', 404)
+    c = c[0]
+    if c['state'] != 'open':
+        raise Fail('This case is already closed.', 409)
+    res = b.get('result')
+    if res == 'reached':
+        event(db, c['id'], u, 'reached', {}, now)
+        return {'case': public_case(c, now), 'next': 'visit'}
+    if res == 'hospital':
+        event(db, c['id'], u, 'hospital_reported', {}, now)
+        close_case(db, c, 'went_to_hospital', u, now)
+        return {'case': public_case({**c, 'state': 'closed', 'closed_reason': 'went_to_hospital'}, now), 'next': 'done'}
+    if res == 'could_not_go':
+        reason = b.get('reason')
+        if reason not in MISSED_REASONS:
+            raise Fail('Say why you could not go.')
+        tries = missed_count(db, c['id']) + 1
+        event(db, c['id'], u, 'could_not_go', {'reason': reason}, now)
+        if tries >= 2:
+            event(db, c['id'], u, 'missed_twice', {}, now)
+            return {'case': public_case(c, now), 'next': 'supervisor', 'missed': tries}
+        try:
+            new_due = rc.parse(b['new_due']) if b.get('new_due') else now + timedelta(days=1)
+        except Exception:
+            raise Fail('That date is not valid.')
+        if new_due <= now:  # a queued answer sent late: fall back to tomorrow instead of failing
+            new_due = now + timedelta(days=1)
+        if new_due > now + timedelta(days=7):
+            raise Fail('Pick a time within the next 7 days.')
+        db.table('cases').update({'due_at': new_due.isoformat()}).eq('id', c['id']).execute()
+        return {'case': public_case({**c, 'due_at': new_due.isoformat()}, now), 'next': 'rescheduled', 'missed': tries}
+    raise Fail('invalid result')
+
+
+def a_house_history(db, u, b, now):
+    """Visits of one house, newest first, with the person each one was for."""
+    need_role(u, 'asha')
+    h = owned_house(db, u, clean_id(b.get('house_id')))
+    people = {p['id']: p for p in db.table('people').select('*').eq('house_id', h['id']).execute().data}
+    vs = db.table('visits').select('client_id,level,visit_type,person_id,case_id,created_at,signs').eq('house_id', h['id']).order('created_at', desc=True).limit(100).execute().data
+    return {'house_id': h['id'], 'visits': [{'id': v['client_id'], 'level': v['level'], 'visit_type': v.get('visit_type'), 'at': v['created_at'],
+                                              'person_code': (people.get(v['person_id']) or {}).get('code'), 'kind': (people.get(v['person_id']) or {}).get('kind'),
+                                              'signs': v.get('signs') or []} for v in vs]}
+
+
 def a_distance_list(db, u, b, now):
     """The phone sends where she is NOW. It is used for this one answer and is never saved."""
     need_role(u, 'asha')
@@ -349,7 +418,7 @@ def a_case_mine(db, u, b, now):
         p = db.table('people').select('*').eq('id', c['person_id']).execute().data[0]
         ev = db.table('case_events').select('*').eq('case_id', c['id']).order('at', desc=True).limit(5).execute().data
         ref = db.table('referrals').select('short_id,status,outcome_status').eq('case_id', c['id']).execute().data
-        out.append({**public_case(c, now), 'overdue_hours': rc.overdue_hours(c, now), 'house_no': h['house_no'], 'pin': {'lat': h['lat'], 'lon': h['lon']} if h.get('lat') is not None else None,
+        out.append({**public_case(c, now), 'overdue_hours': rc.overdue_hours(c, now), 'missed_visits': missed_count(db, c['id']), 'house_no': h['house_no'], 'pin': {'lat': h['lat'], 'lon': h['lon']} if h.get('lat') is not None else None,
                     'person': {'kind': p['kind'], 'code': p['code'], 'age_value': p.get('age_value'), 'age_unit': p.get('age_unit')},
                     'events': [{'kind': e['kind'], 'meta': e['meta'], 'at': e['at']} for e in ev if e['kind'] in ('nudge', 'joint_visit', 'reassigned', 'outcome')],
                     'referrals': ref})
@@ -509,7 +578,7 @@ def a_sup_exceptions(db, u, b, now):
             last = db.table('visits').select('visit_type').eq('case_id', c['id']).order('created_at', desc=True).limit(1).execute().data
             ev = db.table('case_events').select('kind,meta,at').eq('case_id', c['id']).order('at', desc=True).limit(3).execute().data
             out.append({'case_code': c['code'], 'house_no': h['house_no'], 'village': pl[0]['name'] if pl else None, 'level': c['level'],
-                        'visit_type': last[0]['visit_type'] if last else None, 'overdue_hours': rc.overdue_hours(c, now),
+                        'visit_type': last[0]['visit_type'] if last else None, 'overdue_hours': rc.overdue_hours(c, now), 'missed_visits': missed_count(db, c['id']),
                         'asha': ashas[c['asha_id']].get('display_name') or ashas[c['asha_id']]['username'], 'asha_id': c['asha_id'],
                         'pin': {'lat': h['lat'], 'lon': h['lon']} if h.get('lat') is not None else None,
                         'last_events': [{'kind': e['kind'], 'at': e['at']} for e in ev if e['kind'] in ('nudge', 'joint_visit', 'reassigned')]})
@@ -620,7 +689,7 @@ GATED = {
     'admin.set_setting': a_set_setting, 'admin.create_place': a_create_place, 'admin.sweep': a_sweep, 'admin.list_users': a_list_users,
     'places.list': a_places,
     'house.save': a_house_save, 'house.list': a_house_list, 'person.add': a_person_add, 'distance.list': a_distance_list,
-    'visit.save': a_visit_save, 'case.mine': a_case_mine, 'consent.notice': a_notice,
+    'visit.save': a_visit_save, 'case.mine': a_case_mine, 'case.result': a_case_result, 'house.history': a_house_history, 'consent.notice': a_notice,
     'referral.create': a_referral_create, 'referral.status': a_referral_status,
     'doctor.inbox': a_doctor_inbox, 'doctor.open': a_doctor_open, 'doctor.outcome': a_doctor_outcome,
     'supervisor.exceptions': a_sup_exceptions, 'supervisor.nudge': a_sup_nudge, 'supervisor.joint_visit': a_sup_joint_visit,

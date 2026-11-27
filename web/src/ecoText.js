@@ -37,3 +37,17 @@ export const E = {
     mother_: 'माँ', father: 'पिता', guardian: 'अभिभावक', other: 'अन्य', sent: 'रेफ़रल भेजा गया', refCode: 'रेफ़रल कोड', needOnline: 'सूचना के लिए सिग्नल चाहिए। आप बिना नाम के भेज सकते हैं।'
   }
 }
+
+import { T2 } from './ecoText2'
+E.en = { ...E.en, ...T2.en }
+E.hi = { ...E.hi, ...T2.hi }
+
+// Short due / overdue text for a case, e.g. "Overdue 2 d", "Due today".
+export function dueText(iso, e, now = Date.now()) {
+  if (!iso) return ''
+  const ms = new Date(iso).getTime() - now
+  if (ms < 0) { const h = Math.floor(-ms / 36e5); return h >= 48 ? e.overdueD(Math.floor(h / 24)) : e.overdueH(Math.max(1, h)) }
+  if (new Date(iso).toDateString() === new Date(now).toDateString()) return e.dueToday
+  if (new Date(iso).toDateString() === new Date(now + 864e5).toDateString()) return e.dueTomorrow
+  return e.dueOn(new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))
+}

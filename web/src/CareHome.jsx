@@ -115,6 +115,7 @@ function Supervisor() {
           <label>Reassign to<select defaultValue="" onChange={(ev) => ev.target.value && act('supervisor.reassign', { case_code: i.case_code, to_asha_id: ev.target.value })}>
             <option value="">Choose an ASHA</option>{(ashas.data ? ashas.data.ashas : []).filter((a) => a.id !== i.asha_id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select></label>
+          {i.missed_visits > 0 && <p className="eco-hint">Could not go {i.missed_visits}×</p>}
           {i.last_events.length > 0 && <p className="eco-hint">{i.last_events.map((e) => `${e.kind} ${ago(e.at)}`).join(' · ')}</p>}
         </div>
       ))}

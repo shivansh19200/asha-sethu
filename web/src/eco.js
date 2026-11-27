@@ -42,7 +42,7 @@ export function wipeLocal({ keepQueue = false } = {}) {
 }
 
 // ---------- offline queue ----------
-const QUEUEABLE = ['house.save', 'person.add', 'visit.save', 'referral.create']
+const QUEUEABLE = ['case.result', 'house.save', 'person.add', 'visit.save', 'referral.create']
 
 export async function queued(action, body) {
   if (!QUEUEABLE.includes(action)) throw new Error('not queueable')
