@@ -10,6 +10,7 @@ import { levelOf } from './floor'
 import { saveVisit, getNote } from './api'
 import { X, feedingText } from './i18n'
 import { addFam, makeRecord } from './family'
+import { queued } from './eco'
 //import crypto from 'crypto';
 
 const num = (s) => Math.max(0, parseInt(s, 10) || 0)
@@ -47,7 +48,8 @@ export default function NoteRecord({ visit, setVisit, goToScreen }) {
 
   const save = async () => {
     setBusy(true)
-    const r = await saveVisit({
+    const eco = visit.eco
+    const body = {
       client_id: cid.current,
       patient_type: patient,
       age_value: totalDays,
@@ -58,7 +60,20 @@ export default function NoteRecord({ visit, setVisit, goToScreen }) {
       record: { feeding, other_concern: other, advised, referral_made: false, age_text: ageText, checklist_done: visit.checklistDone, unclear: visit.unclear, skipped: visit.skipped },
       asha_name: asha,
       village
-    })
+    }
+    let r
+    if (eco) {
+      // Logged-in ASHA: the visit belongs to a person in a house. Saved on the server, or queued on the phone and sent in order.
+      const yes = visit.answers.filter((a) => a.answer === 'yes').map((a) => a.sign)
+      const q = await queued('visit.save', {
+        client_id: cid.current, person_id: eco.personId, visit_type: eco.vtype, level,
+        signs: [...new Set([...visit.signs, ...yes])], answers: visit.answers.map(({ qid, answer }) => ({ qid, answer })),
+        checklist_done: visit.checklistDone, unclear: visit.unclear, record: body.record
+      })
+      r = { ok: !!(q.sent || q.queued), code: eco.personCode }
+    } else {
+      r = await saveVisit(body)
+    }
 
     addRecent({ id: cid.current, code: r.code, level, patient, ts: Date.now(), sent: false, reached: false })
     const text = r.ok ? x.stepSaved : x.stepSavedPhone
@@ -105,7 +120,7 @@ export default function NoteRecord({ visit, setVisit, goToScreen }) {
       <div className="sx-section">{t.advised}</div>
       <input className="sx-input" value={advised} onChange={(e) => setAdvised(e.target.value)} />
 
-      <button type="button" className="sx-fill" disabled={busy || totalDays === 0} onClick={save}>{t.saveBtn}</button>
+      <button type="button" className="sx-fill" disabled={busy || (!visit.eco && totalDays === 0)} onClick={save}>{t.saveBtn}</button>
     </div>
   )
 }

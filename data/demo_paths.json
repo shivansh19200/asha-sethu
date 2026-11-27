@@ -1,0 +1,16 @@
+{
+  "_note": "MADE-UP path network for the demo village. Not real map data. Labelled 'demo map' wherever it is used.",
+  "nodes": [
+    {"id": "centre", "lat": 15.4900, "lon": 73.8300},
+    {"id": "temple", "lat": 15.4912, "lon": 73.8312},
+    {"id": "well", "lat": 15.4888, "lon": 73.8316},
+    {"id": "school", "lat": 15.4925, "lon": 73.8290},
+    {"id": "ford", "lat": 15.4876, "lon": 73.8285},
+    {"id": "hill", "lat": 15.4935, "lon": 73.8330},
+    {"id": "tank", "lat": 15.4870, "lon": 73.8335}
+  ],
+  "edges": [
+    ["centre", "temple"], ["centre", "well"], ["centre", "school"], ["centre", "ford"],
+    ["temple", "hill"], ["well", "tank"], ["school", "temple"]
+  ]
+}

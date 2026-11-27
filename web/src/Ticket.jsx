@@ -10,7 +10,7 @@ import { X } from './i18n'
 // It carries the same referral note the ASHA reviewed (English, for the doctor) plus the rules version.
 export const ticketText = (noteEn) => `${noteEn}\nAsha Sethu rules v${rules.version}`
 
-function makeQr(text, ecc = 'M') {
+export function makeQr(text, ecc = 'M') {
   try {
     const q = qrcode(0, ecc)
     q.addData(text, 'Byte')

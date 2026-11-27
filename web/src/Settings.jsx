@@ -6,6 +6,11 @@ import { announceLang } from './ui'
 import { M } from './more'
 import { Y, fmtBytes } from './i18n2'
 import { storageInfo, validPhone, normPhone } from './family'
+import { session, flush, queueLength, wipeLocal } from './eco'
+import { E } from './ecoText'
+import { setMode } from './mode'
+import Login from './Login'
+import './eco.css'
 
 export default function Settings({ goToScreen, changeMode }) {
   const [ashaName, setAshaName] = useState('')
@@ -14,6 +19,10 @@ export default function Settings({ goToScreen, changeMode }) {
   const [theme, setTheme] = useState('system')
   const [phone, setPhone] = useState('')
   const [phoneErr, setPhoneErr] = useState(false)
+  const [signing, setSigning] = useState(false)
+  const [acct, setAcct] = useState(session.user())
+  const [outMsg, setOutMsg] = useState('')
+  const [confirmOut, setConfirmOut] = useState(false)
 
   // Load from localStorage on mount
   useEffect(() => {
@@ -78,6 +87,21 @@ export default function Settings({ goToScreen, changeMode }) {
   const m = M[lang]
   const y = Y[lang]
   const info = storageInfo()
+  const ee = E[lang]
+
+  // Sign out wipes this phone's copy of houses, nicknames and the session. Anything not yet sent is only deleted if she says so.
+  const signOut = async (force) => {
+    if (!force) {
+      await flush()
+      if (queueLength() > 0) { setConfirmOut(true); setOutMsg(ee.waiting(queueLength())); return }
+    }
+    wipeLocal()
+    setAcct(null); setConfirmOut(false); setOutMsg('')
+  }
+  const signedIn = (u) => {
+    if (u.role !== 'asha') { wipeLocal(); setSigning(false); setOutMsg('Doctors, supervisors and admins sign in at /#care'); return }
+    setMode('asha'); setAcct(u); setSigning(false); goToScreen('houses')
+  }
 
   return (
     <div className="settings">
@@ -130,6 +154,27 @@ export default function Settings({ goToScreen, changeMode }) {
         />
         <div className="settings-hint">{y.setPhoneHint}</div>
         {phoneErr && <div role="alert" className="settings-err">{y.setPhoneBad}</div>}
+      </div>
+
+      {/* Health centre account (optional: without it the app works on this phone only) */}
+      <div className="settings-field">
+        <label className="settings-label">{ee.account}</label>
+        {acct && session.token() ? (
+          <div className="eco-col">
+            <div>{ee.signedInAs} <b>{acct.display_name || acct.username}</b></div>
+            <button type="button" className="eco-small" onClick={() => goToScreen('supview')}>{ee.supView}</button>
+            <button type="button" className="eco-small" onClick={() => signOut(false)}>{ee.signOut}</button>
+            {confirmOut && <div className="eco-warn" role="alert">{outMsg}<div className="eco-row"><button type="button" className="eco-small danger" onClick={() => signOut(true)}>{ee.confirmDelete}</button><button type="button" className="eco-small" onClick={() => setConfirmOut(false)}>{ee.cancel}</button></div></div>}
+          </div>
+        ) : signing ? (
+          <Login onDone={signedIn} onCancel={() => setSigning(false)} />
+        ) : (
+          <>
+            <div className="settings-hint">{ee.accountHint}</div>
+            <button type="button" className="eco-primary" onClick={() => setSigning(true)}>{ee.signIn}</button>
+            {outMsg && <div role="status" className="settings-hint">{outMsg}</div>}
+          </>
+        )}
       </div>
 
       {/* Language */}

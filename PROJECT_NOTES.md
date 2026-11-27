@@ -44,7 +44,7 @@ Build a minimal smoke-test scaffold to validate full-stack setup:
 - **UNSURE Display:** shown in amber style with the word "Unsure"
 - **GREEN Display:** only when worker finished the checklist and nothing was found or unclear
 - **Data Saving:** nothing is saved or sent without the worker's tap
-- **Patient Identity:** no patient names, no initials — use a random patient code
+- **Patient Identity:** no patient names, no initials — use a random patient code. ONE exception: the referral card may carry a name, only when the family agrees (consent recorded) and only for the referral; it is erased N days after the case closes. A no-name referral is always available. Names are never stored anywhere else on the server.
 - **Demo Data Tag:** any made-up data must be tagged "DEMO DATA"
 - **API Keys:** only in `.env` and Vercel env vars; `.env` in `.gitignore`
 - **Browser Security:** browser never talks to Supabase directly (all via backend API)
@@ -59,3 +59,13 @@ Build a minimal smoke-test scaffold to validate full-stack setup:
 3. Deploy api/ to Vercel (function)
 4. Deploy web/ to Vercel (frontend)
 5. Test smoke workflow end-to-end
+
+
+## Care ecosystem (logins, houses, cases, referrals)
+- One new Vercel function: `/api/app` (`api/app.py`), body `{action: 'x.y', ...}`. All logic is in `api/_lib/actions.py`.
+- New env var: `AUTH_SECRET` (32+ characters). Without it nobody can sign in.
+- Run `db/migrations/001_care_ecosystem.sql` in the Supabase SQL editor once.
+- First admin: `python scripts/manage.py create-admin <username>`. Daily cleanup: `python scripts/manage.py sweep` (schedule it).
+- Demo data: `python scripts/seed_demo.py seed | wipe`. All demo rows are flagged `demo`.
+- Staff area is `#care`. The old shared-code page is `#care-legacy` (remove when no longer needed).
+- Not real yet: road routing (demo map only), DigiLocker (tap is partial consent), doctor registration check (manual), app lock, scheduled HBNC/HBYC visits, Hindi text review, clinical check of follow-up intervals.

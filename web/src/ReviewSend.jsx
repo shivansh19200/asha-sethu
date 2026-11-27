@@ -34,6 +34,7 @@ export default function ReviewSend({ visit, setVisit, goToScreen }) {
 
   // Nothing is sent before this tap.
   const send = async () => {
+    if (visit.eco) { setVisit((v) => ({ ...v, noteText: notes })); goToScreen('refer'); return }
     setBusy(true)
     const r = await sendReferral(visit.clientId)
     if (r.ok) patchRecent(visit.clientId, { sent: true })

@@ -9,7 +9,7 @@ import './polish.css'
 
 // Desktop: scrolling landing page with the real app embedded in a phone frame.
 // Phone, or #care: just the app (the care page is full width).
-const care = window.location.hash === '#care'
+const care = window.location.hash === '#care' || window.location.hash === '#care-legacy'
 const desktop = window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches
 try { document.documentElement.lang = localStorage.getItem('language') === 'हि' ? 'hi' : 'en' } catch { /* ignore */ }
 document.body.classList.toggle('care-mode', care)

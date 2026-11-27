@@ -34,3 +34,6 @@ env/
 
 .codenow/
 .vercel/
+
+# demo account passwords and authenticator secrets written by scripts/seed_demo.py
+scripts/.demo_accounts.json

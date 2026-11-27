@@ -1,7 +1,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
-import visits, understand, agent, note, referral, care, transcribe
+import visits, understand, agent, note, referral, care, transcribe, app
 
-ROUTES = {'/understand': understand, '/agent': agent, '/note': note, '/referral': referral, '/care': care, '/transcribe': transcribe}
+ROUTES = {'/understand': understand, '/agent': agent, '/note': note, '/referral': referral, '/care': care, '/transcribe': transcribe, '/app': app}
 
 
 class Router(BaseHTTPRequestHandler):

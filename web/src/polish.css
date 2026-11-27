@@ -1,4 +1,9 @@
-/* polish.css: visual pass. Imported LAST in main.jsx so it overrides earlier files. Tokens + shell + components. */
+/* polish.css: the visual layer. Imported LAST in main.jsx so it overrides earlier files.
+   Rules this file follows:
+   - Two corner sizes only: --r-control (buttons, inputs, rows) and --r-card (cards, tiles).
+   - Borders show where things are. Shadows are used only for the phone frame on desktop.
+   - Colour is never the only signal: levels always carry an icon and a word.
+   - Every tappable thing is at least 44px high. */
 :root[data-theme="light"], :root:not([data-theme]) {
   --bg: #F3F7F4; --card: #FFFFFF; --ink: #10261E; --mut: #5B6B63;
   --pri: #0E6B4F; --onpri: #FFFFFF; --acc: #0E6B4F; --sky: #E3F1EA; --skyink: #0B4A37;
@@ -9,7 +14,12 @@
   --pri: #4FC29A; --onpri: #07241A; --acc: #6FD3AE; --sky: #1B3329; --skyink: #BFEBD8;
   --bd: #25382F; --bds: #3F6453; --ring: #4FC29A;
 }
-:root { --shadow: 0 1px 2px rgba(16,38,30,.06), 0 6px 18px rgba(16,38,30,.07); }
+:root {
+  --r-control: 12px;
+  --r-card: 16px;
+  --tap: 44px;
+  --shadow: 0 1px 2px rgba(16,38,30,.06), 0 6px 18px rgba(16,38,30,.07); /* phone frame only */
+}
 body { font-weight: 400; }
 h1, .sx-header, .home-header, .settings-header { font-weight: 600; letter-spacing: -.01em; }
 :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
@@ -27,56 +37,132 @@ body.landing-mode #root { width: 100%; height: auto; border: 0; border-radius: 0
 body.care-mode { display: block; background: #F4F6F5; padding: 0; }
 body.care-mode #root { width: 100%; height: auto; overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 
-/* smoother screen changes inside the app */
-@keyframes screenIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.phone > *, #root > .home, #root > .sx-screen, #root > .settings { animation: screenIn 420ms var(--ease) both; }
-.sx-back, .sx-btn, .sx-fill, .sx-row, .tile, .seg-lang button, .settings-toggle-button { transition: transform 200ms var(--ease), box-shadow 200ms var(--ease), background-color 200ms, border-color 200ms, color 200ms; }
-@media (prefers-reduced-motion: reduce) { .phone > *, #root > * { animation: none !important; } }
+/* screen changes: a short fade, so nothing slides while a worker is waiting */
+@keyframes screenIn { from { opacity: 0; } to { opacity: 1; } }
+.phone > *, #root > .home, #root > .sx-screen, #root > .settings, .shell > .home, .shell > .sx-screen, .shell > .settings { animation: screenIn 150ms ease-out both; }
+.sx-back, .sx-btn, .sx-fill, .sx-row, .tile, .seg-lang button, .settings-toggle-button { transition: background-color 150ms, border-color 150ms, color 150ms; }
+@media (prefers-reduced-motion: reduce) {
+  .phone > *, #root > *, .shell > *, .home-sec, .home-list { animation: none !important; }
+  .home-tab-thumb { transition: none; }
+}
 
 /* ---------- components ---------- */
 .sx-screen, .home, .settings { padding-left: 20px; padding-right: 20px; }
 .settings { padding-top: 16px; padding-bottom: 32px; }
-.sx-btn { border-radius: 16px; font-weight: 600; box-shadow: var(--shadow); border-color: var(--bd); }
+/* Buttons: the main action is solid green, everything else is outlined. */
+.sx-btn { border-radius: var(--r-control); font-weight: 600; border-color: var(--bds); min-height: var(--tap); }
 .sx-btn.on { border-color: var(--pri); }
-.sx-btn.line { border-color: var(--pri); box-shadow: none; }
-.sx-fill { border-radius: 16px; font-weight: 600; background: linear-gradient(180deg, var(--pri), color-mix(in srgb, var(--pri) 82%, #000)); box-shadow: 0 6px 16px color-mix(in srgb, var(--pri) 35%, transparent); border-color: transparent; }
-.sx-back { border-radius: 14px; border-color: var(--bd); box-shadow: var(--shadow); }
-.sx-row { border-color: var(--bd); box-shadow: var(--shadow); border-radius: 16px; font-weight: 500; }
+.sx-btn.line { border-color: var(--pri); }
+.sx-fill { border-radius: var(--r-control); font-weight: 600; background: var(--pri); border-color: var(--pri); }
+.sx-back { border-radius: var(--r-control); border-color: var(--bds); min-width: var(--tap); min-height: var(--tap); }
+.sx-row { border-color: var(--bds); border-radius: var(--r-control); font-weight: 500; }
 .sx-row.on { background: var(--sky); border-color: var(--pri); }
-.sx-input, .sx-text, .settings-input { border-color: var(--bd); border-radius: 14px; box-shadow: inset 0 1px 2px rgba(16,38,30,.04); }
+.sx-input, .sx-text, .settings-input { border-color: var(--bds); border-radius: var(--r-control); }
 .sx-input:focus, .sx-text:focus, .settings-input:focus { border-color: var(--pri); }
-.sx-rowcard { border-radius: 16px; box-shadow: var(--shadow); border-color: var(--bd); }
-.sx-chip, .sx-tag { font-weight: 600; }
+.sx-rowcard { border-radius: var(--r-card); border-color: var(--bd); }
+/* Small labels stay at weight 500 and 14px or larger so they can be read outdoors. */
+.sx-chip, .sx-tag { font-weight: 500; }
+.sx-tag { font-size: 13px; }
+.sx-chip, .sx-tag, .sx-pill { border-radius: 8px; }
 .sx-section, .sx-label, .home-label, .settings-label { color: var(--acc); font-weight: 600; }
-.sx-mic { box-shadow: 0 10px 26px color-mix(in srgb, var(--pri) 40%, transparent); }
-.sx-banner { border-radius: 0 0 22px 22px; }
+.sx-mic { box-shadow: none; }
+
+/* Result banner: shown at once with no animation, because this is the answer the worker is waiting for.
+   The level is written as a word and an icon, so it still reads without colour. */
+.sx-banner { border-radius: 0; animation: none; }
+.sx-banner-icon, .sx-banner-word, .sx-banner-act { animation: none; }
+.sx-banner-word { font-weight: 600; }
 
 /* Home */
-.home { gap: 14px; padding-top: 16px; padding-bottom: 28px; }
-.home-top { gap: 10px; }
+.home { gap: 20px; padding-top: 16px; padding-bottom: 32px; }
+.home-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; animation: none; }
+.home-top-actions { display: flex; align-items: center; gap: 8px; }
 .home-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; color: var(--ink); }
-.home-who { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; background: var(--card); border: 1px solid var(--bd); border-radius: 999px; padding: 6px 14px 6px 8px; font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; box-shadow: var(--shadow); }
-.home-who i { width: 24px; height: 24px; border-radius: 999px; background: var(--sky); color: var(--skyink); display: grid; place-items: center; }
-.seg-lang { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--sky); border: 1px solid var(--bd); }
-.seg-lang button { border: 0; background: transparent; color: var(--mut); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 13px; border-radius: 999px; cursor: pointer; min-width: 42px; }
-.seg-lang button.on { background: var(--pri); color: var(--onpri); box-shadow: 0 2px 6px rgba(0,0,0,.18); }
-.home-hero { background: linear-gradient(135deg, #0E6B4F, #0A4B38); border: 0; border-radius: 22px; box-shadow: var(--shadow); }
-.home-hero-svg circle { fill: #5DB894; opacity: .35; }
-.tile { border: 1px solid var(--bd); border-radius: 22px; box-shadow: var(--shadow); min-height: 156px; justify-content: center; gap: 6px; transition: transform 140ms ease-out, box-shadow 140ms; background: var(--card); }
-.tile:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(16,38,30,.14); }
-.tile-illustration { width: 64px; height: 64px; background: var(--sky); border-radius: 999px; overflow: hidden; align-items: flex-end; }
-.tile-label { font-size: 17px; font-weight: 600; }
-.tile-sub { font-size: 12px; color: var(--mut); text-align: center; line-height: 1.3; }
-.home-bottom { border-top: 0; padding-top: 0; }
-.home-followups { background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); }
-.home-overdue-pill { font-weight: 600; }
+.home-icon-btn { display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r-control); border: 1px solid var(--bds); background: var(--card); color: var(--ink); cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.home-icon-btn:hover { border-color: var(--pri); }
+.home-icon-btn:active { background: var(--sky); }
+.seg-lang { display: inline-flex; padding: 3px; border-radius: var(--r-control); background: var(--sky); border: 1px solid var(--bd); }
+.seg-lang button { border: 0; background: transparent; color: var(--mut); font: inherit; font-size: 14px; font-weight: 600; padding: 0 12px; border-radius: 9px; cursor: pointer; min-width: var(--tap); min-height: var(--tap); }
+.seg-lang button.on { background: var(--pri); color: var(--onpri); }
+
+/* Each section fades in one after the other when Home opens. */
+.home-sec { display: flex; flex-direction: column; gap: 10px; animation: up 320ms var(--ease) both; animation-delay: calc(var(--i) * 70ms); }
+.home-header { margin: 0; font-size: 24px; }
+.home-label { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--acc); margin: 0; }
+.home-header-section { display: none; }
+
+/* Mother and Newborn: the main action on this screen */
+.home-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; animation: none; }
+.tile { border: 1.5px solid var(--bds); border-radius: var(--r-card); background: var(--card); min-height: 168px; justify-content: flex-start; gap: 6px; padding: 18px 10px 14px; }
+.tile:hover { border-color: var(--pri); }
+.tile:active { background: var(--sky); transform: scale(.98); }
+.tile-illustration { width: 64px; height: 64px; background: var(--sky); border-radius: 50%; overflow: hidden; align-items: flex-end; }
+.tile-label { font-size: 18px; font-weight: 600; }
+.tile-sub { font-size: 14px; color: var(--mut); text-align: center; line-height: 1.3; }
+
+/* Family records and demo: same family of card, smaller, with a plain icon */
+.home-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tool { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; text-align: left; padding: 14px; min-height: 112px; background: var(--card); border: 1px solid var(--bd); border-radius: var(--r-card); color: var(--ink); font: inherit; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.tool:hover { border-color: var(--pri); }
+.tool:active { background: var(--sky); transform: scale(.98); }
+.tool-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-control); background: var(--sky); color: var(--skyink); }
+.tool-text { display: flex; flex-direction: column; gap: 2px; }
+.tool-label { font-size: 16px; font-weight: 600; }
+.tool-sub { font-size: 14px; color: var(--mut); line-height: 1.3; }
+
+/* Follow-ups / Past visits switch. The thumb slides under the active tab. */
+.home-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: var(--r-card); background: var(--sky); border: 1px solid var(--bd); }
+.home-tab-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: var(--r-control); background: var(--card); border: 1px solid var(--bds); transition: transform 220ms var(--ease); }
+.home-tabs.on-past .home-tab-thumb { transform: translateX(100%); }
+.home-tabs button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border: 0; background: transparent; color: var(--mut); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.home-tabs button.on { color: var(--ink); }
+.home-dot { width: 10px; height: 10px; border-radius: 50%; background: #B3261E; }
+
+.home-sort { display: flex; align-items: center; gap: 8px; color: var(--mut); }
+.home-sort button { min-height: var(--tap); padding: 0 12px; border-radius: 8px; border: 1px solid var(--bd); background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.home-sort button.on { background: var(--sky); border-color: var(--pri); color: var(--skyink); font-weight: 600; }
+
+.home-list { margin-bottom: 0; animation: up 220ms var(--ease) both; }
+.home-empty { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px solid var(--bd); border-radius: var(--r-card); background: var(--card); color: var(--ink); font-weight: 500; }
+.home-empty svg { color: var(--pri); flex: none; }
+.home-overdue-pill { font-weight: 600; border-radius: 8px; }
+
+.home-lookup { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.home-lookup-row { display: flex; gap: 8px; }
+.home-code { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 12px; font: inherit; font-size: 16px; text-transform: uppercase; background: var(--card); color: var(--ink); border: 1px solid var(--bds); border-radius: var(--r-control); }
+.home-lookup-row .sx-btn.sm { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Settings */
 .settings-back { color: var(--acc); font-weight: 600; }
-.settings-link { display: flex; justify-content: space-between; align-items: center; width: 100%; background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 14px 16px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); cursor: pointer; box-shadow: var(--shadow); text-align: left; }
+.settings-link { display: flex; justify-content: space-between; align-items: center; width: 100%; background: var(--card); border: 1px solid var(--bd); border-radius: var(--r-control); padding: 14px 16px; min-height: var(--tap); font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; }
 .settings-link::after { content: '›'; color: var(--acc); font-size: 22px; line-height: 1; }
-.settings-toggle-button { border-radius: 12px; font-weight: 600; }
+.settings-toggle-button { border-radius: var(--r-control); font-weight: 600; min-height: var(--tap); }
 
-.sx-btn.sm { white-space: nowrap; }
+.sx-btn.sm { white-space: nowrap; min-height: var(--tap); }
 
 body.landing-mode #root, body.care-mode #root { max-width: none; margin: 0; }
+
+/* ---------- bottom bar and the Home / Visits layout ---------- */
+/* clip (unlike hidden) keeps the bar sticky inside the rounded frame on wider screens */
+#root { overflow: clip; }
+.shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+.shell > .home, .shell > .sx-screen, .shell > .settings { flex: 1; min-height: 0; }
+
+.bottom-nav { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border-top: 1px solid var(--bds); padding-bottom: env(safe-area-inset-bottom); }
+.bottom-nav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; border: 0; background: transparent; color: var(--mut); font: inherit; cursor: pointer; transition: color 150ms, background-color 150ms; }
+.bottom-nav button:active { background: var(--sky); }
+.bottom-nav button::before { content: ''; position: absolute; top: 0; left: 24%; right: 24%; height: 3px; border-radius: 0 0 3px 3px; background: var(--pri); transform: scaleX(0); transition: transform 200ms var(--ease); }
+.bottom-nav button.on { color: var(--pri); }
+.bottom-nav button.on::before { transform: scaleX(1); }
+.nav-label { font-size: 13px; font-weight: 500; }
+.bottom-nav button.on .nav-label { font-weight: 700; }
+.nav-icon { position: relative; display: grid; place-items: center; }
+.nav-badge { position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #B3261E; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
+
+.home-summary { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 14px; text-align: left; background: var(--card); border: 1px solid var(--bd); border-radius: var(--r-card); color: var(--ink); font: inherit; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.home-summary:hover { border-color: var(--pri); }
+.home-summary:active { background: var(--sky); }
+.home-summary .tool-text { flex: 1; }
+.home-summary > svg:last-child { color: var(--mut); flex: none; }
+.visits { padding-top: 20px; }
+@media (prefers-reduced-motion: reduce) { .bottom-nav button::before, .bottom-nav button { transition: none; } }

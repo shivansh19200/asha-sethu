@@ -16,69 +16,166 @@ import Entry from './Entry'
 import FamilyHome from './FamilyHome'
 import FamilyCard from './FamilyCard'
 import Scan from './Scan'
+import Visits from './Visits'
+import BottomNav from './Nav'
 import { getMode, setMode } from './mode'
 import Care from './Care'
+import CareHome from './CareHome'
+import Houses from './Houses'
+import Who from './Who'
+import Refer from './Refer'
+import SupView from './SupView'
+import { flush, isAsha } from './eco'
 import DemoPanel from './Demo'
 import { M } from './more'
 import { TopRow, getLang } from './ui'
 
-const emptyVisit = { patient: null, text: '', signs: [], checklistDone: false, unclear: false, confirmed: false, answers: [], skipped: false, saveResult: null, understoodText: null, negated: [], suggested: [], agent: null, clientId: null, noteInput: null, doneSteps: [], sendResult: null, noteText: null}
+// A blank visit. Every new visit starts from a copy of this.
+const emptyVisit = {
+  patient: null,            // 'mother' or 'newborn'
+  text: '',                 // what the worker typed or said
+  signs: [],                // ids of danger signs found
+  checklistDone: false,     // true once the worker checked the whole list
+  unclear: false,
+  confirmed: false,
+  answers: [],              // answers to follow-up questions
+  skipped: false,
+  saveResult: null,
+  understoodText: null,
+  negated: [],
+  suggested: [],
+  agent: null,              // result of the optional AI step
+  clientId: null,
+  noteInput: null,
+  doneSteps: [],
+  sendResult: null,
+  noteText: null,
+  eco: null,                // set when the visit is for a person in a house (logged-in ASHA)
+  referral: null            // set after a referral is created on the server
+}
+
+// Screens that belong to the family side of the app.
+const FAMILY_SIDE = ['entry', 'fhome', 'fcard', 'receive']
+
+// Which screen to open first, based on the mode remembered on this phone.
+function firstScreen() {
+  const mode = getMode()
+  if (mode === 'family') {
+    return 'fhome'
+  }
+  if (mode === 'asha') {
+    return 'home'
+  }
+  return 'entry'
+}
+
+// The four main screens share a bottom bar. Keeping it in one wrapper means it stays put while the screen above it changes.
+function WithNav({ current, goToScreen, children }) {
+  return (
+    <div className="shell">
+      {children}
+      <BottomNav current={current} goToScreen={goToScreen} />
+    </div>
+  )
+}
 
 export default function App() {
   // First launch asks who is using the phone (ASHA or family). The choice is remembered on this phone.
-  const [screen, setScreen] = useState(() => { const m = getMode(); return m === 'family' ? 'fhome' : m === 'asha' ? 'home' : 'entry' })
+  const [screen, setScreen] = useState(firstScreen)
   const [visit, setVisit] = useState(emptyVisit)
   const [card, setCard] = useState({ id: null, from: 'fhome' })
+  const [whoKind, setWhoKind] = useState('mother')
   const screenRef = useRef(screen)
   screenRef.current = screen
-  const FAMILY_SIDE = ['entry', 'fhome', 'fcard', 'receive']
-  const choose = (m) => { setMode(m); setScreen(m === 'family' ? 'fhome' : 'home') }
-  const changeMode = () => { setMode(null); setScreen('entry') }
-  const openCard = (id, from) => { setCard({ id, from }); setScreen('fcard') }
+
+  function choose(mode) {
+    setMode(mode)
+    if (mode === 'family') {
+      setScreen('fhome')
+    } else {
+      setScreen('home')
+    }
+  }
+
+  function changeMode() {
+    setMode(null)
+    setScreen('entry')
+  }
+
+  function openCard(id, from) {
+    setCard({ id, from })
+    setScreen('fcard')
+  }
 
   useEffect(() => {
-    syncPending()
-    window.addEventListener('online', syncPending)
-    return () => window.removeEventListener('online', syncPending)
+    const sync = () => { syncPending(); flush() }
+    sync()
+    window.addEventListener('online', sync)
+    return () => window.removeEventListener('online', sync)
   }, [])
 
   // scenario cards on the landing page start a prefilled visit
   useEffect(() => {
-    const run = (e) => { setMode('asha'); setVisit({ ...emptyVisit, patient: e.detail.patient, text: e.detail.text, checklistDone: !!e.detail.checklistDone }); setScreen('describe') }
+    const run = (e) => {
+      setMode('asha')
+      setVisit({ ...emptyVisit, patient: e.detail.patient, text: e.detail.text, checklistDone: !!e.detail.checklistDone })
+      setScreen('describe')
+    }
     window.addEventListener('asha-demo', run)
     return () => window.removeEventListener('asha-demo', run)
   }, [])
 
   // The tour and the landing page's scenarios only make sense on the ASHA side: switch to it.
   useEffect(() => {
-    const toAsha = () => { if (FAMILY_SIDE.includes(screenRef.current)) { setMode('asha'); setScreen('home') } }
+    const toAsha = () => {
+      if (FAMILY_SIDE.includes(screenRef.current)) {
+        setMode('asha')
+        setScreen('home')
+      }
+    }
     window.addEventListener('asha-tour', toAsha)
     return () => window.removeEventListener('asha-tour', toAsha)
   }, [])
 
   // goToScreen('describe', 'mother') starts a fresh visit for that patient type.
   const goToScreen = (screenName, patient) => {
-    if (patient) setVisit({ ...emptyVisit, patient })
+    if (screenName === 'who') setWhoKind(patient || 'mother')
+    else if (patient) setVisit({ ...emptyVisit, patient })
     setScreen(screenName)
   }
 
-  if (window.location.hash === '#care') return <Care />
+  // A visit for a person who is already in a house (logged-in ASHA). eco = { houseId, personId, personCode, kind, vtype }.
+  const startEco = (eco) => {
+    localStorage.removeItem('priorCode')
+    localStorage.removeItem('demoMode')
+    document.body.classList.remove('demo-on')
+    setVisit({ ...emptyVisit, patient: eco.kind, eco: { ...eco, vtype: eco.vtype || (eco.hasCase ? 'followup' : 'new') } })
+    setScreen('describe')
+  }
+
+  if (window.location.hash === '#care') return <CareHome />
+  if (window.location.hash === '#care-legacy') return <Care />
   if (screen === 'entry') return <Entry choose={choose} />
   if (screen === 'fhome') return <FamilyHome goToScreen={goToScreen} openCard={openCard} changeMode={changeMode} />
   if (screen === 'fcard') return <FamilyCard id={card.id} from={card.from} asha={card.from !== 'fhome' && card.from !== 'receive'} goToScreen={goToScreen} />
   if (screen === 'receive') return <Scan goToScreen={goToScreen} openCard={openCard} />
-  if (screen === 'home') return <Home goToScreen={goToScreen} />
-  if (screen === 'settings') return <Settings goToScreen={goToScreen} changeMode={changeMode} />
+  if (screen === 'home') return <WithNav current="home" goToScreen={goToScreen}><Home goToScreen={goToScreen} /></WithNav>
+  if (screen === 'visits') return <WithNav current="visits" goToScreen={goToScreen}><Visits goToScreen={goToScreen} /></WithNav>
+  if (screen === 'houses') return <WithNav current="houses" goToScreen={goToScreen}><Houses startEco={startEco} goToScreen={goToScreen} /></WithNav>
+  if (screen === 'who') return <Who kind={whoKind} startEco={startEco} goToScreen={goToScreen} />
+  if (screen === 'refer') return <Refer visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
+  if (screen === 'supview') return <SupView goToScreen={goToScreen} />
+  if (screen === 'settings') return <WithNav current="settings" goToScreen={goToScreen}><Settings goToScreen={goToScreen} changeMode={changeMode} /></WithNav>
   if (screen === 'describe') return <Describe visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'confirm') return <Confirm visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'question') return <Question visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'result') return <Result visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'note') return <NoteRecord visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
-  if (screen === 'saved') return <Saved visit={visit} goToScreen={goToScreen} openCard={openCard} />   
+  if (screen === 'saved') return <Saved visit={visit} goToScreen={goToScreen} openCard={openCard} />
   if (screen === 'review') return <ReviewSend visit={visit} setVisit={setVisit} goToScreen={goToScreen} />
   if (screen === 'measure') return <HowWeMeasured goToScreen={goToScreen} />
   if (screen === 'rules') return <Rules goToScreen={goToScreen} />
-  if (screen === 'family') return <Family goToScreen={goToScreen} openCard={openCard} />
+  if (screen === 'family') return <WithNav current="family" goToScreen={goToScreen}><Family goToScreen={goToScreen} openCard={openCard} /></WithNav>
   if (screen === 'demo') {
     const lang = getLang()
     return (
