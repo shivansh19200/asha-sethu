@@ -1,12 +1,16 @@
 name: Seed demo data
+
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "seed (wipe old demo rows, then create) or wipe (remove demo rows only)"
+        description: "seed or wipe"
         default: seed
         type: choice
-        options: [seed, wipe]
+        options:
+          - seed
+          - wipe
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -14,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Run
         env:
@@ -24,7 +28,7 @@ jobs:
         run: |
           python scripts/seed_demo.py wipe
           if [ "${{ inputs.action }}" = "seed" ]; then python scripts/seed_demo.py seed; fi
-      - name: Keep the accounts file (private, 1 day)
+      - name: Keep the accounts file
         if: ${{ inputs.action == 'seed' }}
         uses: actions/upload-artifact@v4
         with:
