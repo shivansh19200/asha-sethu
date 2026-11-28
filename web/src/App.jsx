@@ -22,6 +22,7 @@ import { getMode, setMode } from './mode'
 import Care from './Care'
 import CareHome from './CareHome'
 import Houses from './Houses'
+import AshaGate from './AshaGate'
 import House from './House'
 import Who from './Who'
 import Refer from './Refer'
@@ -87,6 +88,8 @@ export default function App() {
   const [card, setCard] = useState({ id: null, from: 'fhome' })
   const [whoKind, setWhoKind] = useState('mother')
   const [houseId, setHouseId] = useState(null)
+  const [, bumpSession] = useState(0)
+  useEffect(() => { const f = () => bumpSession((n) => n + 1); window.addEventListener('eco-session', f); return () => window.removeEventListener('eco-session', f) }, [])
   const screenRef = useRef(screen)
   screenRef.current = screen
 
@@ -120,7 +123,7 @@ export default function App() {
   useEffect(() => {
     const run = (e) => {
       setMode('asha')
-      setVisit({ ...emptyVisit, patient: e.detail.patient, text: e.detail.text, checklistDone: !!e.detail.checklistDone })
+      setVisit({ ...emptyVisit, patient: e.detail.patient, text: e.detail.text, checklistDone: !!e.detail.checklistDone, demoRun: true })
       setScreen('describe')
     }
     window.addEventListener('asha-demo', run)
@@ -157,6 +160,11 @@ export default function App() {
     setScreen('describe')
   }
 
+  // Locked: everything on the ASHA side needs a signed-in ASHA account. The family side, the first choice screen, the practice demo
+  // (made-up data) and the landing page's scenario runs stay open.
+  const DEMO_FLOW = ['describe', 'confirm', 'question', 'result', 'note', 'saved', 'review']
+  const open = FAMILY_SIDE.includes(screen) || screen === 'demo' || (visit.demoRun && DEMO_FLOW.includes(screen))
+  if (window.location.hash !== '#care' && window.location.hash !== '#care-legacy' && !open && !isAsha()) return <AshaGate onBack={changeMode} />
   if (window.location.hash === '#care') return <CareHome />
   if (window.location.hash === '#care-legacy') return <Care />
   if (screen === 'entry') return <Entry choose={choose} />

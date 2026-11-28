@@ -3,35 +3,18 @@ import { isAsha, session, cache, refresh, addHouse, here, distances, flush, queu
 import { getLang, Icon } from './ui'
 import { E } from './ecoText'
 import Login from './Login'
+import ZoomMap from './ZoomMap'
 import './eco.css'
 
 // Houses: opens on the dot map. Each dot is a house; tap it to open the house page. Her own position is used for the "You" dot and
 // the distances, and is never saved. Dots only, no roads. A house without a pin is in the list but not on the map.
-function DotMap({ pos, houses, onPick, e }) {
-  const pts = houses.filter((h) => h.lat != null)
-  if (!pts.length) return null
-  const R = 6371000, k = (Math.PI / 180) * R
-  const mid = pos || { lat: pts.reduce((s, h) => s + h.lat, 0) / pts.length, lon: pts.reduce((s, h) => s + h.lon, 0) / pts.length }
-  const xy = (h) => ({ x: (h.lon - mid.lon) * k * Math.cos((mid.lat * Math.PI) / 180), y: -(h.lat - mid.lat) * k })
-  const max = Math.max(50, ...pts.map((h) => { const p = xy(h); return Math.hypot(p.x, p.y) })) * 1.2
-  const S = 300, c = S / 2, sc = (c - 20) / max
-  const ring = max > 600 ? 500 : max > 250 ? 250 : max > 100 ? 100 : 50
-  return (
-    <svg className="eco-map" viewBox={`0 0 ${S} ${S}`} role="img" aria-label={e.map}>
-      {pos && [1, 2, 3].map((i) => ring * i * sc < c && <g key={i}><circle cx={c} cy={c} r={ring * i * sc} className="eco-ring" /><text x={c + 3} y={c - ring * i * sc - 2} className="eco-ringtxt">{ring * i} m</text></g>)}
-      <text x={c} y={12} textAnchor="middle" className="eco-ringtxt">N</text>
-      {pos && <><circle cx={c} cy={c} r={6} className="eco-you" /><text x={c + 9} y={c + 4} className="eco-ringtxt">{e.youAreHere}</text></>}
-      {pts.map((h) => {
-        const p = xy(h), cs = (h.open_cases || []).length
-        return (
-          <g key={h.id} onClick={() => onPick(h.id)} onKeyDown={(ev) => ev.key === 'Enter' && onPick(h.id)} className="eco-dot" tabIndex={0} role="button" aria-label={`${e.houseNo} ${h.house_no}`}>
-            <circle cx={c + p.x * sc} cy={c + p.y * sc} r={cs ? 9 : 7} className={cs ? 'eco-dot-open' : ''} />
-            <text x={c + p.x * sc + 10} y={c + p.y * sc + 4}>{h.house_no}</text>
-          </g>
-        )
-      })}
-    </svg>
-  )
+// Status of a house for the dot colour: Red/Amber open case, a due or late scheduled visit, or nothing special.
+function statusOf(h, cases, slots, today) {
+  const cs = cases.filter((c) => c.house_id === h.id)
+  if (cs.some((c) => c.level === 'RED')) return { cls: 'd-red', prio: 4, due: true }
+  if (cs.length) return { cls: 'd-amber', prio: 3, due: true }
+  if (slots.some((x) => x.house_id === h.id && x.due_on <= today)) return { cls: 'd-need', prio: 2, due: true }
+  return { cls: 'd-none', prio: 1, due: false }
 }
 
 export default function Houses(props) {
@@ -68,6 +51,9 @@ function HousesInner({ goToScreen, openHouse }) {
   const [msg, setMsg] = useState('')
   const [no, setNo] = useState('')
   const [adding, setAdding] = useState(false)
+  const [dueOnly, setDueOnly] = useState(null)   // null = automatic: due only once she has more than 20 houses
+  const [q, setQ] = useState('')
+  const [focus, setFocus] = useState(null)
   const reload = async () => setData(await refresh())
   useEffect(() => { setData(cache()); reload() }, [])
 
@@ -84,6 +70,18 @@ function HousesInner({ goToScreen, openHouse }) {
     return hs
   }, [data, dist])
   const pinned = houses.filter((h) => h.lat != null).length
+  const today = data.today || new Date().toISOString().slice(0, 10)
+  const st = useMemo(() => Object.fromEntries(houses.map((h) => [h.id, statusOf(h, data.cases || [], data.slots || [], today)])), [houses, data, today])
+  const dueCount = houses.filter((h) => st[h.id].due).length
+  const onlyDue = dueOnly === null ? houses.length > 20 && dueCount > 0 : dueOnly
+  const mapped = houses.filter((h) => h.lat != null && (!onlyDue || st[h.id].due))
+  const points = mapped.map((h) => ({ id: h.id, lat: h.lat, lon: h.lon, cls: st[h.id].cls, prio: st[h.id].prio, label: h.house_no }))
+  const find = () => {
+    const t = q.trim().toLowerCase(); if (!t) return
+    const h = houses.find((x) => String(x.house_no).toLowerCase() === t) || houses.find((x) => String(x.house_no).toLowerCase().startsWith(t)) || houses.find((x) => String(x.code || '').toLowerCase() === t)
+    if (!h) return setMsg(e.noMatch)
+    setMsg(''); if (h.lat != null) { setView('map'); setDueOnly(false); setFocus(h.id + ':' + Date.now()) } else openHouse(h.id)
+  }
   const waiting = queueLength(), failed = failedItems().length
   const km = (d) => (d.metres < 1000 ? `${d.metres} m` : `${(d.metres / 1000).toFixed(1)} km`) + ` · ${d.minutes} min`
 
@@ -110,7 +108,20 @@ function HousesInner({ goToScreen, openHouse }) {
         </div>
       )}
 
-      {view === 'map' && pinned > 0 && <DotMap pos={pos} houses={houses} e={e} onPick={openHouse} />}
+      {houses.length > 6 && (
+        <div className="eco-row">
+          <input aria-label={e.findHouse} placeholder={e.findHouse} value={q} onChange={(ev) => setQ(ev.target.value)} onKeyDown={(ev) => ev.key === 'Enter' && find()} />
+          <button className="eco-small" onClick={find}>{e.go}</button>
+        </div>
+      )}
+      {view === 'map' && pinned > 0 && houses.length > 6 && (
+        <div className="eco-row">
+          <div className="eco-seg"><button className={onlyDue ? 'on' : ''} onClick={() => setDueOnly(true)}>{e.dueOnly} ({dueCount})</button><button className={!onlyDue ? 'on' : ''} onClick={() => setDueOnly(false)}>{e.allHouses} ({houses.length})</button></div>
+        </div>
+      )}
+      {view === 'map' && pinned > 0 && points.length > 0 && <ZoomMap points={points} you={pos ? { lat: pos.lat, lon: pos.lon } : null} focusId={focus} selected={focus ? focus.split(':')[0] : null} key={onlyDue ? 'd' : 'a'} onPick={openHouse} ariaLabel={e.map} />}
+      {view === 'map' && pinned > 0 && points.length === 0 && <div className="eco-empty"><b>{e.nothingDue}</b>{e.allGood}</div>}
+      {view === 'map' && pinned > 0 && <div className="eco-hint">{e.mapLegend}</div>}
       {view === 'map' && pinned === 0 && <div className="eco-empty"><b>{e.markFirst}</b>{e.markFirstSub}</div>}
       {view === 'map' && pinned > 0 && pinned < houses.length && <div className="eco-hint">{e.noPinN(houses.length - pinned)}</div>}
 

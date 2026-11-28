@@ -12,6 +12,8 @@ import ReferralTicket from './ReferralTicket'
 import { getFam } from './family'
 import { Y } from './i18n2'
 import { E } from './ecoText'
+import './eco.css'
+import { cache, addHouse, here } from './eco'
 
 export default function Saved({ visit, goToScreen, openCard }) {
   const lang = getLang()
@@ -19,6 +21,7 @@ export default function Saved({ visit, goToScreen, openCard }) {
   const x = X[lang]
   const y = Y[lang]
   const [qr, setQr] = useState(false)
+  const [mark, setMark] = useState(visit.eco && (cache().houses.find((h) => h.id === visit.eco.houseId) || { lat: 0 }).lat == null ? 'ask' : null)   // house has no pin yet
   const sr = visit.saveResult
   const send = visit.sendResult || {}
   if (!sr) return null
@@ -35,12 +38,27 @@ export default function Saved({ visit, goToScreen, openCard }) {
     try { navigator.share ? await navigator.share({ text }) : await navigator.clipboard.writeText(text) } catch { /* cancelled */ }
   }
 
+  const markIt = async () => {
+    setMark('busy')
+    try {
+      const p = await here(); const h = cache().houses.find((x) => x.id === visit.eco.houseId)
+      await addHouse({ id: h.id, house_no: h.house_no, pin: { lat: p.lat, lon: p.lon }, walk_minutes: h.walk_minutes || undefined }); setMark('done')
+    } catch { setMark('ask') }
+  }
   return (
     <div className="sx-screen sx-center">
       <span className={`sx-seal${ok ? '' : ' wait'}`}><Icon name={ok ? 'check' : 'clock'} size={44} /></span>
       <h1 className="sx-header sx-in" style={{ '--i': 1 }}>{title}</h1>
       <div className="sx-label sx-in" style={{ '--i': 2 }}>{sr.code ? `${t.codeLbl}: ${sr.code}` : t.savedPhone}</div>
       {ref && <div className="sx-label sx-in" style={{ '--i': 3 }}>{E[lang].refCode}: {ref}</div>}
+      {(mark === 'ask' || mark === 'busy') && (
+        <div className="eco-card" style={{ textAlign: 'left' }}>
+          <b>{E[lang].markPromptTitle}</b>
+          <p className="eco-hint">{E[lang].markPromptBody}</p>
+          <div className="eco-row"><button type="button" className="eco-primary" disabled={mark === 'busy'} onClick={markIt}>{E[lang].markNow}</button><button type="button" className="eco-small" onClick={() => setMark(null)}>{E[lang].later}</button></div>
+        </div>
+      )}
+      {mark === 'done' && <div className="eco-note" role="status">{E[lang].markDone}</div>}
       <div style={{ textAlign: 'left' }}>
         <StepList steps={(visit.doneSteps || []).map((x) => [x.text, 'done'])} t={t} />
       </div>

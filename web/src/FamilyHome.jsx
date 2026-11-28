@@ -9,7 +9,7 @@ import { T } from './strings'
 import { Y, fmtBytes, fmtDay } from './i18n2'
 import LevelPill from './Pill'
 import { LangSeg } from './Entry'
-import { getFam, shownLevel, storageInfo, compactableCount, compactOld } from './family'
+import { getFamReceived, shownLevel, storageInfo, compactableCount, compactOld } from './family'
 
 // What a family sees. Read-only: cards from the ASHA, no forms, no files.
 export default function FamilyHome({ openCard, changeMode, goToScreen }) {
@@ -19,7 +19,7 @@ export default function FamilyHome({ openCard, changeMode, goToScreen }) {
   const [tick, setTick] = useState(0)
   const [asking, setAsking] = useState(false)
   const [msg, setMsg] = useState(null)
-  const recs = getFam()
+  const recs = getFamReceived()
   const info = storageInfo()
   const old = compactableCount()
   const shorten = () => { const n = compactOld(); setAsking(false); setMsg(y.freed(n)); setTick(tick + 1) }
@@ -44,6 +44,8 @@ export default function FamilyHome({ openCard, changeMode, goToScreen }) {
           <div className="sx-small" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 15, marginTop: 6 }}>{y.fhEmptyHint}</div>
         </div>
       )}
+
+      <div className="sx-small" style={{ textTransform: 'none', letterSpacing: 0, margin: '8px 0' }}>{y.fhPhone}</div>
 
       <div className="fh-list">
         {recs.map((r) => {

@@ -19,6 +19,7 @@ export default function House({ houseId, startEco, goToScreen }) {
   const [help, setHelp] = useState(false)
   const [kind, setKind] = useState('mother')
   const [age, setAge] = useState({ v: '', u: 'years' })
+  const [born, setBorn] = useState({ d: '', place: '' })
   const [walk, setWalk] = useState('')
   const [msg, setMsg] = useState('')
   const [, tick] = useState(0)
@@ -42,7 +43,13 @@ export default function House({ houseId, startEco, goToScreen }) {
     catch { setMsg(e.gpsDenied) }
   }
   const saveWalk = async () => { const n = parseInt(walk, 10); await addHouse({ id: h.id, house_no: h.house_no, pin: h.lat != null ? { lat: h.lat, lon: h.lon } : undefined, walk_minutes: n > 0 ? n : undefined }); setData(cache()) }
-  const add = async () => { await addPerson(h.id, kind, parseInt(age.v, 10) || 0, age.u); setMode(null); setAge({ v: '', u: 'years' }); setData(cache()) }
+  const add = async () => {
+    if (kind === 'newborn') {
+      const days = Math.max(0, Math.round((Date.now() - new Date(born.d).getTime()) / 864e5))
+      await addPerson(h.id, kind, days, 'days', born.d, born.place)
+    } else await addPerson(h.id, kind, parseInt(age.v, 10) || 0, age.u)
+    setMode(null); setAge({ v: '', u: 'years' }); setBorn({ d: '', place: '' }); await refresh(); setData(cache())
+  }
   const del = async () => { const r = await call('family.delete', { house_id: h.id, confirm: true }); if (r.ok) { await refresh(); goToScreen('houses') } else setMsg((r.data || {}).error || 'Could not delete') }
   const exp = async () => {
     const r = await call('family.export', { house_id: h.id })
@@ -97,11 +104,22 @@ export default function House({ houseId, startEco, goToScreen }) {
               <div className="eco-row">
                 {['mother', 'newborn'].map((k) => <button key={k} className={`eco-pill ${kind === k ? 'on' : ''}`} onClick={() => { setKind(k); setAge({ v: age.v, u: k === 'newborn' ? 'days' : 'years' }) }}>{e[k]}</button>)}
               </div>
-              <div className="eco-row">
-                <input inputMode="numeric" aria-label={e.age} placeholder={e.age} value={age.v} onChange={(ev) => setAge({ ...age, v: ev.target.value })} />
-                <select value={age.u} onChange={(ev) => setAge({ ...age, u: ev.target.value })}>{['days', 'months', 'years'].map((u) => <option key={u} value={u}>{e[u]}</option>)}</select>
-              </div>
-              <button className="eco-primary" disabled={!age.v} onClick={add}>{e.addPerson}</button>
+              {kind === 'mother' ? (
+                <div className="eco-row">
+                  <input inputMode="numeric" aria-label={e.age} placeholder={e.age} value={age.v} onChange={(ev) => setAge({ ...age, v: ev.target.value })} />
+                  <select value={age.u} onChange={(ev) => setAge({ ...age, u: ev.target.value })}>{['days', 'months', 'years'].map((u) => <option key={u} value={u}>{e[u]}</option>)}</select>
+                </div>
+              ) : (
+                <>
+                  <label className="eco-walk">{e.birthDate}<input type="date" value={born.d} max={new Date().toISOString().slice(0, 10)} onChange={(ev) => setBorn({ ...born, d: ev.target.value })} /></label>
+                  <div className="eco-sub">{e.whereBorn}</div>
+                  <div className="eco-row">
+                    {[['institution', e.bornHospital], ['home', e.bornHome]].map(([k, t]) => <button key={k} className={`eco-pill ${born.place === k ? 'on' : ''}`} onClick={() => setBorn({ ...born, place: k })}>{t}</button>)}
+                  </div>
+                  <p className="eco-hint">{e.birthHint}</p>
+                </>
+              )}
+              <button className="eco-primary" disabled={kind === 'mother' ? !age.v : !(born.d && born.place)} onClick={add}>{e.addPerson}</button>
             </div>
           )}
           <label className="eco-walk">{e.walkMin}<input inputMode="numeric" value={walk} onChange={(ev) => setWalk(ev.target.value)} onBlur={saveWalk} /></label>

@@ -1,8 +1,8 @@
 """All /api/app actions. Pure functions of (db, user, body, now), so tests call them without HTTP.
 Roles are checked HERE, on the server, on every call. The phone's screens are not the lock."""
-import os, re, secrets
-from datetime import timedelta
-from . import auth, audit, consent, distance, retention, rules_cases as rc
+import os, re, secrets, uuid
+from datetime import date, timedelta
+from . import auth, audit, consent, distance, retention, schedule as sch, rules_cases as rc
 from .auth import AuthError
 
 ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -12,6 +12,9 @@ DEFAULTS = {'erase_days': 7, 'card_max_days': 60, 'due_days': rc.DEFAULT_DUE_DAY
 # Exactly what a supervisor can see about a case. The ASHA's "what my supervisor can see" screen is built from this list,
 # and a test checks the supervisor view never returns anything outside it.
 SUPERVISOR_VIEW_FIELDS = ['case_code', 'house_no', 'village', 'level', 'visit_type', 'overdue_hours', 'missed_visits', 'asha', 'asha_id', 'pin', 'last_events']
+# What the supervisor's coverage map shows for each house. No names, no danger signs, no ranking of ASHAs.
+SUPERVISOR_MAP_FIELDS = ['house_no', 'house_code', 'asha', 'asha_id', 'pin', 'status', 'last_visit_on', 'overdue']
+COVERAGE_DAYS = 30   # a house counts as "visited" if it had a visit in the last 30 days. Product choice, not from a guideline.
 NUDGES = {'please_visit_today': 'Please visit today', 'need_help': 'Do you need help with this case?'}
 
 
@@ -105,6 +108,10 @@ def a_create_user(db, u, b, now):
     username = str(b.get('username', '')).strip().lower()
     if not re.match(r'^[a-z0-9._-]{3,40}$', username):
         raise Fail('Username: 3-40 letters, digits, dot, dash or underscore.')
+    temp = None
+    if not b.get('password'):
+        temp = auth.generate_temp_password()
+        b = {**b, 'password': temp}
     err = auth.check_policy(b.get('password'), username, second_factor=True)
     if err:
         raise Fail(err)
@@ -120,7 +127,7 @@ def a_create_user(db, u, b, now):
         row['facility_id'] = u.get('facility_id')
     new = db.table('users').insert(row).execute().data[0]
     audit.record(db, u, 'admin.create_user', subject=username, meta={'role': role}, now=now)
-    return {'user': auth.public_user(new)}
+    return {'user': auth.public_user(new), **({'temporary_password': temp} if temp else {})}
 
 
 def a_reset_user(db, u, b, now):
@@ -131,6 +138,10 @@ def a_reset_user(db, u, b, now):
     t = t[0]
     if u['role'] == 'supervisor' and not (t['role'] == 'asha' and t.get('supervisor_id') == u['id']):
         raise Fail('You can only reset your own ASHAs.', 403)
+    temp = None
+    if not b.get('password'):
+        temp = auth.generate_temp_password()
+        b = {**b, 'password': temp}
     err = auth.check_policy(b.get('password'), t['username'], second_factor=True)
     if err:
         raise Fail(err)
@@ -142,7 +153,7 @@ def a_reset_user(db, u, b, now):
         ch.update({'totp_secret': None, 'totp_confirmed': False})
     db.table('users').update(ch).eq('id', t['id']).execute()
     audit.record(db, u, 'admin.reset_user', subject=t['username'], now=now)
-    return {'ok': True}
+    return {'ok': True, **({'temporary_password': temp} if temp else {})}
 
 
 def a_verify_doctor(db, u, b, now):
@@ -233,7 +244,7 @@ def a_house_save(db, u, b, now):
             raise Fail('That house is not yours.', 403)
         db.table('houses').update(fields).eq('id', hid).execute()
         return {'house': {**ex[0], **fields}}
-    row = {'id': hid, 'asha_id': u['id'], 'code': unique_code(db, 'houses', 'code', 4), 'demo': bool(u.get('demo')), **fields}
+    row = {'id': hid, 'asha_id': u['id'], 'code': unique_code(db, 'houses', 'code', 4), 'demo': bool(u.get('demo')), 'added_by': 'asha', **fields}
     return {'house': db.table('houses').insert(row).execute().data[0]}
 
 
@@ -248,10 +259,129 @@ def a_person_add(db, u, b, now):
         if ex[0]['house_id'] != h['id']:
             raise Fail('That person is not in your house.', 403)
         return {'person': ex[0]}
+    birth, place = read_birth(b, now)
     row = {'id': pid, 'house_id': h['id'], 'kind': b['kind'], 'code': unique_code(db, 'people', 'code', 4),
            'age_value': b.get('age_value'), 'age_unit': b.get('age_unit') if b.get('age_unit') in ('days', 'months', 'years') else None,
-           'demo': bool(u.get('demo'))}
-    return {'person': db.table('people').insert(row).execute().data[0]}
+           'birth_date': birth, 'delivery_place': place, 'demo': bool(u.get('demo'))}
+    person = db.table('people').insert(row).execute().data[0]
+    make_slots(db, u, person, now)
+    return {'person': person}
+
+
+def read_birth(b, now):
+    """Birth date (for a newborn) and delivery place, both optional. A date in the future or older than 2 years is refused."""
+    birth = place = None
+    if b.get('birth_date'):
+        try:
+            d = date.fromisoformat(str(b['birth_date'])[:10])
+        except Exception:
+            raise Fail('That birth date is not valid.')
+        t = sch.today_ist(now)
+        if d > t or d < t - timedelta(days=731):
+            raise Fail('Birth date must be within the last 2 years and not in the future.')
+        birth = d.isoformat()
+    if b.get('delivery_place'):
+        if b['delivery_place'] not in sch.PLACES:
+            raise Fail('delivery_place must be institution or home')
+        place = b['delivery_place']
+    return birth, place
+
+
+def make_slots(db, u, person, now):
+    """(Re)builds the not-yet-done visit slots of a newborn. Done slots stay as they are."""
+    db.table('scheduled_visits').delete().eq('person_id', person['id']).eq('status', 'pending').execute()
+    if person['kind'] != 'newborn' or not person.get('birth_date'):
+        return
+    have = {s['label'] for s in db.table('scheduled_visits').select('label').eq('person_id', person['id']).execute().data}
+    for s in sch.slots_for(date.fromisoformat(person['birth_date']), person.get('delivery_place'), sch.today_ist(now)):
+        if s['label'] in have:
+            continue
+        db.table('scheduled_visits').insert({'person_id': person['id'], 'house_id': person['house_id'], 'asha_id': u['id'], 'status': 'pending',
+                                             'missed': 0, 'demo': bool(person.get('demo')), **s}).execute()
+
+
+def a_person_update(db, u, b, now):
+    need_role(u, 'asha')
+    p = db.table('people').select('*').eq('id', clean_id(b.get('person_id'))).execute().data
+    if not p:
+        raise Fail('Person not found.', 404)
+    p = p[0]
+    owned_house(db, u, p['house_id'])
+    birth, place = read_birth(b, now)
+    changes = {k: v for k, v in (('birth_date', birth), ('delivery_place', place)) if v}
+    if changes:
+        db.table('people').update(changes).eq('id', p['id']).execute()
+        p = {**p, **changes}
+        make_slots(db, u, p, now)
+    return {'person': p}
+
+
+def slot_public(s, houses, people, today):
+    h, p = houses.get(s['house_id'], {}), people.get(s['person_id'], {})
+    return {'id': s['id'], 'kind': s['kind'], 'label': s['label'], 'due_on': s['due_on'], 'missed': s.get('missed', 0),
+            'late_days': max(0, (today - date.fromisoformat(s['due_on'])).days), 'house_id': s['house_id'], 'house_code': h.get('code'),
+            'house_no': h.get('house_no'), 'person_id': s['person_id'], 'person_code': p.get('code')}
+
+
+def a_schedule_list(db, u, b, now):
+    """Pending scheduled visits of this ASHA: overdue, due today, and coming within the next 7 days."""
+    need_role(u, 'asha')
+    today = sch.today_ist(now)
+    rows = db.table('scheduled_visits').select('*').eq('asha_id', u['id']).eq('status', 'pending').lte('due_on', (today + timedelta(days=7)).isoformat()).execute().data
+    ids = list({r['house_id'] for r in rows})
+    houses = {h['id']: h for h in db.table('houses').select('*').in_('id', ids).execute().data} if ids else {}
+    pids = list({r['person_id'] for r in rows})
+    people = {p['id']: p for p in db.table('people').select('*').in_('id', pids).execute().data} if pids else {}
+    out = sorted((slot_public(r, houses, people, today) for r in rows), key=lambda x: x['due_on'])
+    return {'today': today.isoformat(), 'slots': out}
+
+
+def a_schedule_result(db, u, b, now):
+    """Same loop as case.result. reached: the phone starts the visit (saving it marks the slot done).
+    could_not_go: needs a reason. First miss moves the date (default tomorrow, within 7 days). Second miss keeps the date, so it stays overdue."""
+    need_role(u, 'asha')
+    r = db.table('scheduled_visits').select('*').eq('id', clean_id(b.get('slot_id'))).execute().data
+    if not r or r[0]['asha_id'] != u['id']:
+        raise Fail('Visit not found.', 404)
+    s = r[0]
+    if s['status'] != 'pending':
+        raise Fail('This visit is already done.', 409)
+    if b.get('result') == 'reached':
+        return {'next': 'visit', 'slot_id': s['id']}
+    if b.get('result') != 'could_not_go':
+        raise Fail('invalid result')
+    if b.get('reason') not in MISSED_REASONS:
+        raise Fail('Say why you could not go.')
+    today = sch.today_ist(now)
+    missed = s.get('missed', 0) + 1
+    changes = {'missed': missed, 'last_reason': b['reason']}
+    nxt = 'supervisor'
+    if missed == 1:
+        try:
+            new = date.fromisoformat(str(b['new_due'])[:10]) if b.get('new_due') else today + timedelta(days=1)
+        except Exception:
+            raise Fail('That date is not valid.')
+        if new <= today:
+            new = today + timedelta(days=1)
+        if new > today + timedelta(days=7):
+            raise Fail('Pick a date within the next 7 days.')
+        changes['due_on'] = new.isoformat()
+        nxt = 'rescheduled'
+    db.table('scheduled_visits').update(changes).eq('id', s['id']).execute()
+    return {'next': nxt, 'missed': missed, 'due_on': changes.get('due_on', s['due_on'])}
+
+
+def mark_slot_done(db, u, person, cid, schedule_id, now):
+    today = sch.today_ist(now)
+    pend = db.table('scheduled_visits').select('*').eq('person_id', person['id']).eq('status', 'pending').execute().data
+    pick = None
+    if schedule_id:
+        pick = next((x for x in pend if x['id'] == schedule_id), None)
+    else:
+        near = sorted((x for x in pend if x['due_on'] <= (today + timedelta(days=sch.SLOT_EARLY_DAYS)).isoformat()), key=lambda x: x['due_on'])
+        pick = near[0] if near else None
+    if pick and pick['asha_id'] == u['id']:
+        db.table('scheduled_visits').update({'status': 'done', 'done_at': now.isoformat(), 'visit_client_id': cid}).eq('id', pick['id']).execute()
 
 
 def a_house_list(db, u, b, now):
@@ -395,6 +525,8 @@ def a_visit_save(db, u, b, now):
         case = {**case, **f}
     if case:
         db.table('visits').update({'case_id': case['id']}).eq('client_id', cid).execute()
+    sid = b.get('schedule_id')
+    mark_slot_done(db, u, person, cid, clean_id(sid) if sid else None, now)
     return {'visit_id': cid, 'level': level, 'floor_raised': level != b['level'], 'case': public_case(case, now) if case else None}
 
 
@@ -417,7 +549,7 @@ def a_case_mine(db, u, b, now):
         h = db.table('houses').select('*').eq('id', c['house_id']).execute().data[0]
         p = db.table('people').select('*').eq('id', c['person_id']).execute().data[0]
         ev = db.table('case_events').select('*').eq('case_id', c['id']).order('at', desc=True).limit(5).execute().data
-        ref = db.table('referrals').select('short_id,status,outcome_status').eq('case_id', c['id']).execute().data
+        ref = [{**x, 'label': ref_label(x)} for x in db.table('referrals').select('short_id,status,outcome_status,received_at').eq('case_id', c['id']).execute().data]
         out.append({**public_case(c, now), 'overdue_hours': rc.overdue_hours(c, now), 'missed_visits': missed_count(db, c['id']), 'house_no': h['house_no'], 'pin': {'lat': h['lat'], 'lon': h['lon']} if h.get('lat') is not None else None,
                     'person': {'kind': p['kind'], 'code': p['code'], 'age_value': p.get('age_value'), 'age_unit': p.get('age_unit')},
                     'events': [{'kind': e['kind'], 'meta': e['meta'], 'at': e['at']} for e in ev if e['kind'] in ('nudge', 'joint_visit', 'reassigned', 'outcome')],
@@ -486,13 +618,18 @@ def a_referral_create(db, u, b, now):
     return {'short_id': short, 'identity_shared': share, 'consent_strength': cons['strength'] if cons else None}
 
 
+def ref_label(r):
+    """One plain word for where a referral stands: sent, viewed (a doctor opened it) or completed (a doctor recorded an outcome)."""
+    return 'completed' if r.get('status') == 'outcome' else 'viewed' if r.get('received_at') else 'sent'
+
+
 def a_referral_status(db, u, b, now):
     need_role(u, 'asha')
     r = db.table('referrals').select('*').eq('short_id', str(b.get('short_id', '')).upper()).execute().data
     if not r or r[0]['asha_id'] != u['id']:
         raise Fail('Not found.', 404)
     r = r[0]
-    return {'status': r['status'], 'received': bool(r.get('received_at')), 'outcome': rc.OUTCOME_TEXT.get(r.get('outcome_status')),
+    return {'status': r['status'], 'label': ref_label(r), 'viewed_at': r.get('received_at'), 'received': bool(r.get('received_at')), 'outcome': rc.OUTCOME_TEXT.get(r.get('outcome_status')),
             'outcome_status': r.get('outcome_status')}
 
 
@@ -507,13 +644,18 @@ def a_doctor_inbox(db, u, b, now):
     doctor_ok(u)
     refs = db.table('referrals').select('*').eq('facility_id', u['facility_id']).execute().data
     out = []
+    done = bool(b.get('done'))   # done=true lists completed referrals of the last 30 days instead of the open ones
+    since = (now - timedelta(days=30)).isoformat()
     for r in refs:
-        if r['status'] == 'outcome':
+        if (r['status'] == 'outcome') != done:
+            continue
+        if done and str(r.get('sent_at')) < since:
             continue
         c = db.table('cases').select('*').eq('id', r['case_id']).execute().data[0]
         card = db.table('referral_cards').select('age_text,village').eq('referral_id', r['id']).execute().data
         p = db.table('people').select('kind').eq('id', c['person_id']).execute().data[0]
-        out.append({'short_id': r['short_id'], 'level': c['level'], 'kind': p['kind'], 'sent_at': r['sent_at'], 'received': bool(r.get('received_at')),
+        out.append({'short_id': r['short_id'], 'level': c['level'], 'kind': p['kind'], 'sent_at': r['sent_at'], 'received': bool(r.get('received_at')), 'label': ref_label(r), 'viewed_at': r.get('received_at'),
+                    'outcome': rc.OUTCOME_TEXT.get(r.get('outcome_status')),
                     'age_text': card[0]['age_text'] if card else None, 'village': card[0]['village'] if card else None,
                     'identity_shared': r['identity_shared'], 'demo': bool(r.get('demo'))})
     rank = {'RED': 0, 'AMBER': 1}
@@ -535,6 +677,7 @@ def a_doctor_open(db, u, b, now):
     visits = db.table('visits').select('signs,level,created_at,visit_type').eq('case_id', c['id']).order('created_at', desc=True).limit(5).execute().data
     audit.record(db, u, 'doctor.open', subject=r['short_id'], now=now)
     return {'view_only': True, 'short_id': r['short_id'], 'level': c['level'], 'status': r['status'] if r.get('received_at') else 'received',
+            'label': ref_label({**r, 'received_at': r.get('received_at') or now.isoformat()}), 'viewed_at': r.get('received_at') or now.isoformat(),
             'card': {'name': card.get('name'), 'age_text': card.get('age_text'), 'house': card.get('house_text'), 'village': card.get('village'),
                      'asha_phone': card.get('asha_phone'), 'erased': bool(card.get('erased_at'))},
             'visits': visits, 'outcomes': list(rc.OUTCOME_TEXT.items())}
@@ -624,6 +767,99 @@ def a_sup_reassign(db, u, b, now):
     return {'ok': True}
 
 
+def a_sup_houses(db, u, b, now):
+    """Households of my ASHAs: house number, code, which ASHA, and counts. No people, no names, no signs."""
+    need_role(u, 'supervisor')
+    ashas = {a['id']: a for a in my_ashas(db, u)}
+    if not ashas:
+        return {'houses': []}
+    hs = db.table('houses').select('*').in_('asha_id', list(ashas)).execute().data
+    out = []
+    for h in sorted(hs, key=lambda x: (x['asha_id'], str(x.get('house_no')))):
+        out.append({'id': h['id'], 'code': h['code'], 'house_no': h['house_no'], 'asha_id': h['asha_id'],
+                    'asha': ashas[h['asha_id']].get('display_name') or ashas[h['asha_id']]['username'], 'pinned': h.get('lat') is not None,
+                    'added_by': h.get('added_by')})
+    return {'houses': out}
+
+
+def a_sup_coverage(db, u, b, now):
+    """One row per household of my ASHAs, for the coverage map. Status, most urgent first:
+    red / amber = an open case at that level; needs_visit = a follow-up or scheduled visit is late or due today;
+    visited = a visit in the last 30 days; not_visited otherwise. Each look is logged once per ASHA."""
+    need_role(u, 'supervisor')
+    ashas = {a['id']: a for a in my_ashas(db, u)}
+    if not ashas:
+        return {'houses': [], 'summary': {}, 'fields': SUPERVISOR_MAP_FIELDS, 'visited_days': COVERAGE_DAYS}
+    ids = list(ashas)
+    hs = db.table('houses').select('*').in_('asha_id', ids).execute().data
+    cases = db.table('cases').select('*').in_('asha_id', ids).eq('state', 'open').execute().data
+    since = (now - timedelta(days=COVERAGE_DAYS)).isoformat()
+    vis = db.table('visits').select('house_id,created_at').in_('asha_id', ids).gte('created_at', since).execute().data
+    today = sch.today_ist(now).isoformat()
+    slots = db.table('scheduled_visits').select('house_id,due_on').in_('asha_id', ids).eq('status', 'pending').lte('due_on', today).execute().data
+    last = {}
+    for v in vis:
+        last[v['house_id']] = max(last.get(v['house_id'], ''), str(v['created_at']))
+    out, count = [], {'red': 0, 'amber': 0, 'needs_visit': 0, 'visited': 0, 'not_visited': 0}
+    for h in sorted(hs, key=lambda x: (str(ashas[x['asha_id']].get('display_name') or ''), str(x.get('house_no')))):
+        cs = [c for c in cases if c['house_id'] == h['id']]
+        late = any(rc.case_state(c, now) == 'escalated' for c in cs) or any(x['house_id'] == h['id'] and x['due_on'] < today for x in slots)
+        due = late or any(x['house_id'] == h['id'] for x in slots)
+        level = max((c['level'] for c in cs), key=rc.RANK.get) if cs else None
+        status = 'red' if level == 'RED' else 'amber' if level == 'AMBER' else 'needs_visit' if due else 'visited' if h['id'] in last else 'not_visited'
+        count[status] += 1
+        out.append({'id': h['id'], 'house_no': h['house_no'], 'house_code': h['code'], 'asha': ashas[h['asha_id']].get('display_name') or ashas[h['asha_id']]['username'],
+                    'asha_id': h['asha_id'], 'pin': {'lat': h['lat'], 'lon': h['lon']} if h.get('lat') is not None else None, 'status': status,
+                    'last_visit_on': last[h['id']][:10] if h['id'] in last else None, 'overdue': late})
+    for aid in {h['asha_id'] for h in hs}:
+        audit.record(db, u, 'supervisor.view_map', subject=None, meta={'asha_id': aid}, now=now)
+    return {'houses': out, 'summary': {**count, 'total': len(out), 'overdue': sum(1 for x in out if x['overdue'])}, 'fields': SUPERVISOR_MAP_FIELDS, 'visited_days': COVERAGE_DAYS}
+
+
+def a_sup_house_add(db, u, b, now):
+    """The supervisor adds a household to one of her own ASHAs. The ASHA marks its place on the map when she first goes there."""
+    need_role(u, 'supervisor')
+    asha = next((a for a in my_ashas(db, u) if a['id'] == b.get('asha_id')), None)
+    if not asha:
+        raise Fail('Pick one of your own ASHAs.', 403)
+    no = str(b.get('house_no', '')).strip()[:20]
+    if not no:
+        raise Fail('house number needed')
+    mine = db.table('houses').select('house_no').eq('asha_id', asha['id']).execute().data
+    if any(str(x['house_no']).strip().lower() == no.lower() for x in mine):
+        raise Fail('This ASHA already has a house with that number.', 409)
+    row = {'id': str(uuid.uuid4()), 'asha_id': asha['id'], 'code': unique_code(db, 'houses', 'code', 4), 'house_no': no, 'place_id': asha.get('place_id'),
+           'lat': None, 'lon': None, 'walk_minutes': None, 'added_by': 'supervisor', 'demo': bool(u.get('demo'))}
+    h = db.table('houses').insert(row).execute().data[0]
+    audit.record(db, u, 'supervisor.house_add', subject=h['code'], meta={'asha_id': asha['id']}, now=now)
+    return {'house': {'id': h['id'], 'code': h['code'], 'house_no': h['house_no'], 'asha_id': asha['id']}}
+
+
+def a_sup_house_assign(db, u, b, now):
+    """Moves a household, with its people, open cases and pending scheduled visits, to another of my own ASHAs."""
+    need_role(u, 'supervisor')
+    mine = {a['id']: a for a in my_ashas(db, u)}
+    h = db.table('houses').select('*').eq('id', clean_id(b.get('house_id'))).execute().data
+    if not h or h[0]['asha_id'] not in mine:
+        raise Fail('House not found.', 404)
+    h = h[0]
+    to = b.get('to_asha_id')
+    if to not in mine or to == h['asha_id']:
+        raise Fail('Pick another of your own ASHAs.')
+    if any(str(x['house_no']).strip().lower() == str(h['house_no']).strip().lower()
+           for x in db.table('houses').select('house_no').eq('asha_id', to).execute().data):
+        raise Fail('That ASHA already has a house with this number.', 409)
+    db.table('houses').update({'asha_id': to}).eq('id', h['id']).execute()
+    cases = db.table('cases').select('*').eq('house_id', h['id']).eq('state', 'open').execute().data
+    for c in cases:
+        db.table('cases').update({'asha_id': to}).eq('id', c['id']).execute()
+        event(db, c['id'], u, 'reassigned', {'from': h['asha_id'], 'to': to}, now)
+    for sv in db.table('scheduled_visits').select('*').eq('house_id', h['id']).eq('status', 'pending').execute().data:
+        db.table('scheduled_visits').update({'asha_id': to}).eq('id', sv['id']).execute()
+    audit.record(db, u, 'supervisor.house_assign', subject=h['code'], meta={'from': h['asha_id'], 'to': to, 'cases': len(cases)}, now=now)
+    return {'ok': True, 'cases_moved': len(cases)}
+
+
 def a_sup_ashas(db, u, b, now):
     need_role(u, 'supervisor')
     return {'ashas': [{'id': a['id'], 'name': a.get('display_name') or a['username']} for a in my_ashas(db, u)]}
@@ -633,9 +869,9 @@ def a_asha_supervisor_view(db, u, b, now):
     """What my supervisor can see, built from the same list the supervisor view is checked against."""
     need_role(u, 'asha')
     since = (now - timedelta(days=30)).isoformat()
-    logs = [l for l in db.table('access_log').select('*').eq('action', 'supervisor.view_exception').execute().data
+    logs = [l for l in db.table('access_log').select('*').in_('action', ['supervisor.view_exception', 'supervisor.view_map']).execute().data
             if (l.get('meta') or {}).get('asha_id') == u['id'] and str(l.get('at')) >= since]
-    return {'fields': SUPERVISOR_VIEW_FIELDS, 'only_when': 'a follow-up is overdue',
+    return {'fields': SUPERVISOR_VIEW_FIELDS, 'map_fields': SUPERVISOR_MAP_FIELDS, 'only_when': 'a follow-up is overdue',
             'never': ['names', 'danger signs', 'what was said in a visit'], 'views_last_30_days': len(logs)}
 
 
@@ -688,12 +924,12 @@ GATED = {
     'admin.create_user': a_create_user, 'admin.reset_user': a_reset_user, 'admin.verify_doctor': a_verify_doctor,
     'admin.set_setting': a_set_setting, 'admin.create_place': a_create_place, 'admin.sweep': a_sweep, 'admin.list_users': a_list_users,
     'places.list': a_places,
-    'house.save': a_house_save, 'house.list': a_house_list, 'person.add': a_person_add, 'distance.list': a_distance_list,
+    'house.save': a_house_save, 'house.list': a_house_list, 'person.add': a_person_add, 'person.update': a_person_update, 'schedule.list': a_schedule_list, 'schedule.result': a_schedule_result, 'distance.list': a_distance_list,
     'visit.save': a_visit_save, 'case.mine': a_case_mine, 'case.result': a_case_result, 'house.history': a_house_history, 'consent.notice': a_notice,
     'referral.create': a_referral_create, 'referral.status': a_referral_status,
     'doctor.inbox': a_doctor_inbox, 'doctor.open': a_doctor_open, 'doctor.outcome': a_doctor_outcome,
     'supervisor.exceptions': a_sup_exceptions, 'supervisor.nudge': a_sup_nudge, 'supervisor.joint_visit': a_sup_joint_visit,
-    'supervisor.reassign': a_sup_reassign, 'supervisor.ashas': a_sup_ashas, 'asha.supervisor_view': a_asha_supervisor_view,
+    'supervisor.reassign': a_sup_reassign, 'supervisor.houses': a_sup_houses, 'supervisor.coverage': a_sup_coverage, 'supervisor.house_add': a_sup_house_add, 'supervisor.house_assign': a_sup_house_assign, 'supervisor.ashas': a_sup_ashas, 'asha.supervisor_view': a_asha_supervisor_view,
     'family.export': a_family_export, 'family.delete': a_family_delete,
 }
 

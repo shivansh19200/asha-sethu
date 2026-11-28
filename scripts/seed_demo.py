@@ -92,7 +92,10 @@ class Seeder:
 
         def person(no, kind, age, unit):
             p = str(uuid.uuid4())
-            self.call('demo_asha1', 'person.add', id=p, house_id=hid[no], kind=kind, age_value=age, age_unit=unit)
+            extra = {}
+            if kind == 'newborn' and unit == 'days':   # birth date from the age, so scheduled visits show up in the demo
+                extra = {'birth_date': (self.now + timedelta(hours=5, minutes=30) - timedelta(days=age)).date().isoformat(), 'delivery_place': 'institution' if age % 2 else 'home'}
+            self.call('demo_asha1', 'person.add', id=p, house_id=hid[no], kind=kind, age_value=age, age_unit=unit, **extra)
             pid[(no, kind)] = p
             return p
 
@@ -152,7 +155,7 @@ def wipe(db):
         n[t] = sum(len(db.table(t).delete().eq(col, v).execute().data) for v in vals)
     n['referrals'] = len(db.table('referrals').delete().eq('demo', True).execute().data)
     n['case_events'] = sum(len(db.table('case_events').delete().eq('case_id', c).execute().data) for c in cases)
-    for t in ('cases', 'visits', 'people', 'houses', 'access_log', 'users', 'places'):
+    for t in ('scheduled_visits', 'cases', 'visits', 'people', 'houses', 'access_log', 'users', 'places'):
         n[t] = len(db.table(t).delete().eq('demo', True).execute().data)
     return n
 

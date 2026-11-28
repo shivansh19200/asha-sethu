@@ -52,6 +52,7 @@ export default function CaseActions({ c, house, person, onVisit, onChanged }) {
         <span className={`eco-due ${c.state === 'escalated' ? 'late' : ''}`}>{dueText(c.due_at, e)}</span>
         {(c.missed_visits || 0) > 0 && <span className="eco-missed">{e.missedN(c.missed_visits)}</span>}
       </div>
+      {(c.referrals || []).slice(-1).map((r) => <div key={r.short_id} className="eco-hint">{e.refStat[r.label] || r.label} · {r.short_id}</div>)}
       {msg && <div role="status" className="eco-ok">{msg}</div>}
       {!mode && (
         <div className="eco-row">

@@ -3,6 +3,7 @@ import { cache, refresh, call } from './eco'
 import { getLang } from './ui'
 import { E } from './ecoText'
 import CaseActions from './CaseActions'
+import SlotActions from './SlotActions'
 import './eco.css'
 
 const LV = { RED: 'red', AMBER: 'amber', GREEN: 'green', UNSURE: 'unsure' }
@@ -34,11 +35,11 @@ export default function EcoVisits({ startEco, openHouse }) {
     <div className="eco-screen">
       <h1>{e.visitsTitle}</h1>
       <div className="eco-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'due'} className={tab === 'due' ? 'on' : ''} onClick={() => setTab('due')}>{e.tabDue}{data.cases.length ? ` (${data.cases.length})` : ''}</button>
+        <button role="tab" aria-selected={tab === 'due'} className={tab === 'due' ? 'on' : ''} onClick={() => setTab('due')}>{e.tabDue}{data.cases.length + (data.slots || []).length ? ` (${data.cases.length + (data.slots || []).length})` : ''}</button>
         <button role="tab" aria-selected={tab === 'houses'} className={tab === 'houses' ? 'on' : ''} onClick={() => setTab('houses')}>{e.tabHouses}</button>
       </div>
 
-      {tab === 'due' && dueHouses.length === 0 && <div className="eco-empty"><b>{e.nothingDue}</b>{e.allGood}</div>}
+      {tab === 'due' && dueHouses.length === 0 && (data.slots || []).length === 0 && <div className="eco-empty"><b>{e.nothingDue}</b>{e.allGood}</div>}
       {tab === 'due' && dueHouses.map((h) => (
         <div key={h.id} className="eco-group">
           <button className="eco-grouphead" onClick={() => openHouse(h.id)}><b>{title(h)}</b><span className="eco-meta">›</span></button>
@@ -48,6 +49,18 @@ export default function EcoVisits({ startEco, openHouse }) {
           })}
         </div>
       ))}
+
+      {tab === 'due' && (data.slots || []).length > 0 && (
+        <div className="eco-group">
+          <div className="eco-grouphead"><b>{e.schedTitle}</b></div>
+          {(data.slots || []).map((sl) => {
+            const h = data.houses.find((x) => x.id === sl.house_id)
+            const p = h && h.people.find((x) => x.id === sl.person_id)
+            return p ? <SlotActions key={sl.id} s={sl} house={h} person={p} onVisit={startEco} onChanged={load} /> : null
+          })}
+          <div className="eco-hint">{e.schedBy}</div>
+        </div>
+      )}
 
       {tab === 'houses' && data.houses.length === 0 && <div className="eco-empty"><b>{e.nothing}</b></div>}
       {tab === 'houses' && data.houses.map((h) => {

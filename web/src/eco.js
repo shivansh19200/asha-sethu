@@ -10,7 +10,7 @@ export const uuid = () => crypto.randomUUID()
 export const session = {
   token: () => localStorage.getItem(K.token),
   user: () => rd(K.user, null),
-  set(token, user) { localStorage.setItem(K.token, token); wr(K.user, user) },
+  set(token, user) { localStorage.setItem(K.token, token); wr(K.user, user); window.dispatchEvent(new Event('eco-session')) },
   // a random id kept on this phone; the server remembers only its hash, so a login from another phone is refused
   deviceId() { let d = localStorage.getItem(K.device); if (!d) { d = uuid() + uuid(); localStorage.setItem(K.device, d) } return d }
 }
@@ -24,6 +24,8 @@ export async function call(action, body = {}) {
     const r = await fetch('/api/app', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session.token() ? { Authorization: 'Bearer ' + session.token() } : {}) }, body: JSON.stringify({ action, ...body }) })
     let data = null
     try { data = await r.json() } catch { /* empty */ }
+    // The session ran out (or was ended on the server): clear what is on the phone but keep unsent work, and the app asks for sign-in.
+    if (r.status === 401 && session.token() && action !== 'auth.login') wipeLocal({ keepQueue: true })
     return { ok: r.ok, status: r.status, data: data || {}, offline: false }
   } catch { return { ok: false, status: 0, data: {}, offline: true } }
 }
@@ -36,13 +38,15 @@ export async function login(username, password, code) {
 
 // Wipes everything personal from this phone. Pending items are kept only if the caller says so.
 export function wipeLocal({ keepQueue = false } = {}) {
-  const keys = [K.token, K.user, K.cache, K.nick, K.failed]
+  // Family copies and recent visits are personal data too: they go when the ASHA signs out or her session ends.
+  const keys = [K.token, K.user, K.cache, K.nick, K.failed, 'famRecords', 'recentVisits']
   if (!keepQueue) keys.push(K.queue)
   keys.forEach((k) => localStorage.removeItem(k))
+  window.dispatchEvent(new Event('eco-session'))
 }
 
 // ---------- offline queue ----------
-const QUEUEABLE = ['case.result', 'house.save', 'person.add', 'visit.save', 'referral.create']
+const QUEUEABLE = ['case.result', 'schedule.result', 'person.update', 'house.save', 'person.add', 'visit.save', 'referral.create']
 
 export async function queued(action, body) {
   if (!QUEUEABLE.includes(action)) throw new Error('not queueable')
@@ -75,12 +79,12 @@ export async function flush() {
 }
 
 // ---------- local copy of houses, people and cases (no names) ----------
-export const cache = () => rd(K.cache, { houses: [], cases: [] })
+export const cache = () => rd(K.cache, { houses: [], cases: [], slots: [] })
 const save = (c) => wr(K.cache, c)
 export async function refresh() {
   await flush()
-  const [h, c] = await Promise.all([call('house.list'), call('case.mine')])
-  if (h.ok && c.ok) save({ houses: h.data.houses, cases: c.data.cases, at: Date.now() })
+  const [h, c, sl] = await Promise.all([call('house.list'), call('case.mine'), call('schedule.list')])
+  if (h.ok && c.ok) save({ houses: h.data.houses, cases: c.data.cases, slots: sl.ok ? sl.data.slots : (cache().slots || []), today: sl.ok ? sl.data.today : undefined, at: Date.now() })
   return cache()
 }
 export async function addHouse({ house_no, pin, walk_minutes, id }) {
@@ -93,11 +97,11 @@ export async function addHouse({ house_no, pin, walk_minutes, id }) {
   const r = await queued('house.save', body)
   return { ...r, id: hid }
 }
-export async function addPerson(house_id, kind, age_value, age_unit) {
+export async function addPerson(house_id, kind, age_value, age_unit, birth_date, delivery_place) {
   const id = uuid()
   const c = cache()
-  save({ ...c, houses: c.houses.map((h) => (h.id === house_id ? { ...h, people: [...h.people, { id, house_id, kind, age_value, age_unit, code: '····' }] } : h)) })
-  const r = await queued('person.add', { id, house_id, kind, age_value, age_unit })
+  save({ ...c, houses: c.houses.map((h) => (h.id === house_id ? { ...h, people: [...h.people, { id, house_id, kind, age_value, age_unit, birth_date, delivery_place, code: '····' }] } : h)) })
+  const r = await queued('person.add', { id, house_id, kind, age_value, age_unit, ...(birth_date ? { birth_date } : {}), ...(delivery_place ? { delivery_place } : {}) })
   return { ...r, id }
 }
 
@@ -131,6 +135,8 @@ export async function distances(pos) {
 
 // Follow-ups for a signed-in ASHA come from the server's cases (kept on the phone), not from the old on-phone list.
 export function ecoFollowups() {
-  const cs = cache().cases || []
-  return { open: cs, overdue: cs.filter((c) => c.state === 'escalated') }
+  const c = cache()
+  const cs = c.cases || []
+  const due = (c.slots || []).filter((x) => x.due_on <= (c.today || '9999'))   // scheduled visits due today or late
+  return { open: [...cs, ...due], overdue: [...cs.filter((x) => x.state === 'escalated'), ...due.filter((x) => x.late_days > 0)] }
 }

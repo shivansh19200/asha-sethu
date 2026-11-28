@@ -14,7 +14,7 @@ export const Y = {
     // family home
     fhHeader: 'Your visits', fhLabel: 'From your ASHA',
     fhReceive: 'Receive from ASHA', fhReceiveSub: 'Ask your ASHA to show the code',
-    fhEmpty: 'No visits yet.', fhEmptyHint: 'Ask your ASHA to show you the code. Then tap "Receive from ASHA".',
+    fhPhone: 'Anyone with this phone can see these records.', fhEmpty: 'No visits yet.', fhEmptyHint: 'Ask your ASHA to show you the code. Then tap "Receive from ASHA".',
     fhOpen: 'Open',
     stored: (n, size) => `${n} ${n === 1 ? 'visit' : 'visits'} saved on this phone, about ${size}`,
     free: 'Free up space', freeAsk: (n) => `Shorten ${n} old ${n === 1 ? 'visit' : 'visits'}? The date, code and colour stay. The other details are removed from this phone.`,
@@ -59,7 +59,7 @@ export const Y = {
     modeChange: 'बदलें कि फ़ोन कौन इस्तेमाल कर रहा है', modeFamily: 'परिवार',
     fhHeader: 'आपकी विज़िट', fhLabel: 'आपकी आशा से',
     fhReceive: 'आशा से पाएँ', fhReceiveSub: 'आशा से कोड दिखाने को कहें',
-    fhEmpty: 'अभी कोई विज़िट नहीं है।', fhEmptyHint: 'आशा से कोड दिखाने को कहें। फिर "आशा से पाएँ" दबाएँ।',
+    fhPhone: 'इस फ़ोन वाला कोई भी ये रिकॉर्ड देख सकता है।', fhEmpty: 'अभी कोई विज़िट नहीं है।', fhEmptyHint: 'आशा से कोड दिखाने को कहें। फिर "आशा से पाएँ" दबाएँ।',
     fhOpen: 'खोलें',
     stored: (n, size) => `${n} विज़िट इस फ़ोन में सहेजी हैं, लगभग ${size}`,
     free: 'जगह ख़ाली करें', freeAsk: (n) => `${n} पुरानी विज़िट छोटी करें? तारीख़, कोड और रंग रहेंगे। बाक़ी जानकारी इस फ़ोन से हट जाएगी।`,

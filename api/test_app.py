@@ -648,3 +648,227 @@ def test_house_history_lists_visits_newest_first_for_that_house_only(w):
     assert [v['id'] for v in h['visits']] == ['v2', 'v1'] and all(v['person_code'] for v in h['visits'])
     code, _ = w.call('asha2', 'house.history', house_id=H1)
     assert code in (403, 404)
+
+
+# ---------------- generated temporary passwords ----------------
+def test_create_without_password_generates_one_shown_once(w):
+    r = w.ok('sup', 'admin.create_user', username='asha9', role='asha', display_name='Asha Nine')
+    pw = r['temporary_password']
+    assert len(pw) == 12 and auth.check_policy(pw, second_factor=True) is None
+    row = w.db.table('users').select('*').eq('username', 'asha9').execute().data[0]
+    assert pw not in str(row) and row['must_change'] is True and auth.verify_password(pw, row['password_hash'])
+    code, out = A.dispatch(w.db, {'action': 'auth.login', 'username': 'asha9', 'password': pw, 'device_id': DEV + 'asha9'}, w.t)
+    assert code == 200
+    assert 'temporary_password' not in str(w.ok('sup', 'admin.list_users'))
+
+
+def test_two_generated_passwords_differ_and_reset_generates(w):
+    a = w.ok('sup', 'admin.create_user', username='asha8', role='asha')['temporary_password']
+    uid = w.db.table('users').select('*').eq('username', 'asha8').execute().data[0]['id']
+    b = w.ok('sup', 'admin.reset_user', user_id=uid)['temporary_password']
+    assert a != b
+    row = w.db.table('users').select('*').eq('username', 'asha8').execute().data[0]
+    assert auth.verify_password(b, row['password_hash']) and not auth.verify_password(a, row['password_hash'])
+
+
+# ---------------- scheduled HBNC / HBYC visits ----------------
+from _lib import schedule as sch
+
+
+def newborn(w, birth='2026-11-24', place='institution', who='asha1', house=H1, person=P1):
+    w.ok(who, 'house.save', id=house, house_no='12')
+    return w.ok(who, 'person.add', id=person, house_id=house, kind='newborn', birth_date=birth, delivery_place=place)
+
+
+def test_hbnc_days_follow_the_guideline_for_both_delivery_places():
+    b, t = date_(2026, 11, 1), date_(2026, 11, 1)
+    inst = [s['label'] for s in sch.slots_for(b, 'institution', t) if s['kind'] == 'hbnc']
+    home = [s['label'] for s in sch.slots_for(b, 'home', t) if s['kind'] == 'hbnc']
+    assert inst == ['hbnc_d3', 'hbnc_d7', 'hbnc_d14', 'hbnc_d21', 'hbnc_d28', 'hbnc_d42']
+    assert home == ['hbnc_d1'] + inst
+    assert [s['label'] for s in sch.slots_for(b, 'home', t) if s['kind'] == 'hbyc'] == ['hbyc_m3', 'hbyc_m6', 'hbyc_m9', 'hbyc_m12', 'hbyc_m15']
+
+
+def date_(y, m, d):
+    from datetime import date
+    return date(y, m, d)
+
+
+def test_month_end_clamps():
+    assert sch.add_months(date_(2026, 11, 30), 3) == date_(2027, 2, 28)
+    assert sch.add_months(date_(2027, 11, 30), 3) == date_(2028, 2, 29)
+
+
+def test_past_slots_are_not_invented_as_overdue(w):
+    newborn(w, birth='2026-11-10')   # today is 27 Nov: day 3 and 7 are past, 14 is 24 Nov (past), 21 is 1 Dec
+    out = w.ok('asha1', 'schedule.list')
+    assert [s['label'] for s in out['slots']] == ['hbnc_d21']
+    assert out['today'] == '2026-11-27'
+
+
+def test_slots_made_on_add_and_listed_with_codes(w):
+    newborn(w)   # born 24 Nov: day 3 = 27 Nov (today), day 7 = 1 Dec
+    out = w.ok('asha1', 'schedule.list')
+    assert [s['label'] for s in out['slots']] == ['hbnc_d3', 'hbnc_d7']
+    s = out['slots'][0]
+    assert s['due_on'] == '2026-11-27' and s['late_days'] == 0 and s['house_code'] and s['person_code']
+    assert 'name' not in str(s).lower()
+
+
+def test_birth_date_rules(w):
+    w.ok('asha1', 'house.save', id=H1, house_no='12')
+    for bad in ('2026-12-30', '2020-01-01', 'garbage'):
+        code, _ = w.call('asha1', 'person.add', id=P1, house_id=H1, kind='newborn', birth_date=bad)
+        assert code == 400
+    code, _ = w.call('asha1', 'person.add', id=P1, house_id=H1, kind='newborn', birth_date='2026-11-24', delivery_place='ship')
+    assert code == 400
+
+
+def test_a_visit_marks_the_due_slot_done_only_for_that_person(w):
+    newborn(w)
+    w.ok('asha1', 'visit.save', client_id='s1', person_id=P1, level='GREEN', signs=[], checklist_done=True)
+    labels = [s['label'] for s in w.ok('asha1', 'schedule.list')['slots']]
+    assert labels == ['hbnc_d7']
+    done = w.db.table('scheduled_visits').select('*').eq('status', 'done').execute().data
+    assert len(done) == 1 and done[0]['visit_client_id'] == 's1'
+
+
+def test_early_visit_counts_only_within_two_days(w):
+    newborn(w, birth='2026-11-20')    # d3=23 (past), d7=27 today -> use d14 = 4 Dec: a visit today must not tick it
+    w.ok('asha1', 'visit.save', client_id='e1', person_id=P1, level='GREEN', signs=[], checklist_done=True)
+    assert [s['label'] for s in w.ok('asha1', 'schedule.list')['slots']] == ['hbnc_d14']
+
+
+def test_could_not_go_moves_once_then_stays_overdue(w):
+    newborn(w)
+    sid = w.ok('asha1', 'schedule.list')['slots'][0]['id']
+    code, _ = w.call('asha1', 'schedule.result', slot_id=sid, result='could_not_go')
+    assert code == 400                                                    # a reason is needed
+    r = w.ok('asha1', 'schedule.result', slot_id=sid, result='could_not_go', reason='not_home')
+    assert r['next'] == 'rescheduled' and r['due_on'] == '2026-11-28'
+    w.t = NOW + timedelta(days=1)
+    r = w.ok('asha1', 'schedule.result', slot_id=sid, result='could_not_go', reason='too_far')
+    assert r['next'] == 'supervisor' and r['due_on'] == '2026-11-28'
+    s = [x for x in w.ok('asha1', 'schedule.list')['slots'] if x['id'] == sid][0]
+    assert s['late_days'] == 0 or s['missed'] == 2
+    w.t = NOW + timedelta(days=3)
+    assert [x for x in w.ok('asha1', 'schedule.list')['slots'] if x['id'] == sid][0]['late_days'] == 2
+
+
+def test_reschedule_limit_and_ownership(w):
+    newborn(w)
+    sid = w.ok('asha1', 'schedule.list')['slots'][0]['id']
+    code, _ = w.call('asha1', 'schedule.result', slot_id=sid, result='could_not_go', reason='other', new_due='2026-12-30')
+    assert code == 400
+    code, _ = w.call('asha2', 'schedule.result', slot_id=sid, result='reached')
+    assert code == 404
+    code, _ = w.call('doc', 'schedule.list')
+    assert code == 403
+    assert w.ok('asha2', 'schedule.list')['slots'] == []
+
+
+def test_person_update_rebuilds_pending_slots_and_keeps_done(w):
+    newborn(w)
+    w.ok('asha1', 'visit.save', client_id='u1', person_id=P1, level='GREEN', signs=[], checklist_done=True)
+    w.ok('asha1', 'person.update', person_id=P1, delivery_place='home')
+    labels = [s['label'] for s in w.ok('asha1', 'schedule.list')['slots']]
+    assert labels == ['hbnc_d7'] and 'hbnc_d3' not in labels
+    assert len(w.db.table('scheduled_visits').select('*').eq('status', 'done').execute().data) == 1
+
+
+# ---------------- supervisor assigns households ----------------
+def test_supervisor_adds_house_for_own_asha_and_asha_sees_it(w):
+    asha_id = w.db.table('users').select('*').eq('username', 'asha1').execute().data[0]['id']
+    r = w.ok('sup', 'supervisor.house_add', asha_id=asha_id, house_no='44')
+    assert r['house']['code'] and r['house']['asha_id'] == asha_id
+    mine = w.ok('asha1', 'house.list')['houses']
+    assert [h['house_no'] for h in mine] == ['44'] and mine[0]['people'] == [] and mine[0]['added_by'] == 'supervisor'
+    assert w.ok('asha2', 'house.list')['houses'] == []
+    code, _ = w.call('sup', 'supervisor.house_add', asha_id=asha_id, house_no='44')
+    assert code == 409
+    code, _ = w.call('sup', 'supervisor.house_add', asha_id=asha_id, house_no=' ')
+    assert code == 400
+    w.ok('asha1', 'house.save', id=mine[0]['id'], house_no='44', pin={'lat': 15.49, 'lon': 73.83})   # the ASHA can still mark the place
+    assert w.ok('sup', 'supervisor.houses')['houses'][0]['pinned'] is True
+
+
+def test_supervisor_cannot_touch_other_supervisors_ashas_and_roles_are_gated(w):
+    w.ok('admin', 'admin.create_user', username='sup2', role='supervisor', password=PW, facility_id=w.phc['id'], place_id=w.vil['id'])
+    w.ready('sup2', 'sup2')
+    w.ok('sup2', 'admin.create_user', username='asha3', role='asha', password=PW, place_id=w.vil['id'])
+    a3 = w.db.table('users').select('*').eq('username', 'asha3').execute().data[0]['id']
+    code, _ = w.call('sup', 'supervisor.house_add', asha_id=a3, house_no='1')
+    assert code == 403
+    for who in ('asha1', 'doc'):
+        assert w.call(who, 'supervisor.house_add', asha_id=a3, house_no='1')[0] == 403
+        assert w.call(who, 'supervisor.houses')[0] == 403
+
+
+def test_assign_moves_house_people_cases_and_slots_and_is_logged(w):
+    make_case(w)                                                # asha1, house H1, newborn P1, Red case
+    w.ok('asha1', 'person.update', person_id=P1, birth_date='2026-11-24', delivery_place='institution')
+    a2 = w.db.table('users').select('*').eq('username', 'asha2').execute().data[0]['id']
+    r = w.ok('sup', 'supervisor.house_assign', house_id=H1, to_asha_id=a2)
+    assert r['cases_moved'] == 1
+    assert w.ok('asha1', 'house.list')['houses'] == [] and w.ok('asha1', 'case.mine')['cases'] == [] and w.ok('asha1', 'schedule.list')['slots'] == []
+    h = w.ok('asha2', 'house.list')['houses']
+    assert [x['id'] for x in h] == [H1] and len(h[0]['people']) == 1
+    assert len(w.ok('asha2', 'case.mine')['cases']) == 1 and w.ok('asha2', 'schedule.list')['slots']
+    log = w.db.table('access_log').select('*').eq('action', 'supervisor.house_assign').execute().data
+    assert len(log) == 1 and 'name' not in str(log[0]['meta']).lower()
+    code, _ = w.call('sup', 'supervisor.house_assign', house_id=H1, to_asha_id=a2)
+    assert code == 400                                          # already hers
+
+
+# ---------------- supervisor coverage map ----------------
+def test_coverage_statuses_no_names_no_signs_logged_and_no_ranking(w):
+    make_case(w)                                                    # H1: Red case, due tomorrow-ish
+    w.ok('asha1', 'house.save', id=H2, house_no='7')
+    w.ok('asha1', 'person.add', id=P2, house_id=H2, kind='mother', age_value=25, age_unit='years')
+    w.ok('asha1', 'visit.save', client_id='g1', person_id=P2, level='GREEN', signs=[], checklist_done=True)   # visited, no case
+    w.ok('asha1', 'house.save', id='55555555-5555-4555-8555-555555555555', house_no='99')                       # never visited
+    cov = w.ok('sup', 'supervisor.coverage')
+    st = {h['house_no']: h['status'] for h in cov['houses']}
+    assert st == {'12': 'red', '7': 'visited', '99': 'not_visited'}
+    assert cov['summary']['total'] == 3 and cov['summary']['red'] == 1 and cov['summary']['overdue'] == 0
+    for h in cov['houses']:
+        assert set(h) - {'id'} <= set(A.SUPERVISOR_MAP_FIELDS)
+    blob = str(cov).lower()
+    assert 'nb_fever' not in blob and 'name' not in blob.replace("'asha'", '') .replace('display_name', '') and 'rank' not in blob
+    assert len(w.db.table('access_log').select('*').eq('action', 'supervisor.view_map').execute().data) == 1
+    assert w.ok('asha1', 'asha.supervisor_view')['views_last_30_days'] >= 1 and 'status' in w.ok('asha1', 'asha.supervisor_view')['map_fields']
+
+
+def test_coverage_marks_overdue_and_late_scheduled_visit_as_needs_visit(w):
+    newborn(w)                                                      # slots day 3 (27 Nov) and day 7
+    w.t = NOW + timedelta(days=1)
+    cov = w.ok('sup', 'supervisor.coverage')
+    assert cov['houses'][0]['status'] == 'needs_visit' and cov['houses'][0]['overdue'] is True
+
+
+def test_coverage_is_only_for_my_own_ashas_and_supervisors(w):
+    make_case(w)
+    assert w.call('asha1', 'supervisor.coverage')[0] == 403 and w.call('doc', 'supervisor.coverage')[0] == 403
+    w.ok('admin', 'admin.create_user', username='sup2', role='supervisor', password=PW, facility_id=w.phc['id'], place_id=w.vil['id'])
+    w.ready('sup2', 'sup2')
+    assert w.ok('sup2', 'supervisor.coverage')['houses'] == []
+
+
+# ---------------- doctor Viewed / Completed ----------------
+def test_referral_label_goes_sent_viewed_completed_and_the_asha_sees_it(w):
+    verify_doc(w)
+    sid = refer(w)
+    assert w.ok('doc', 'doctor.inbox')['items'][0]['label'] == 'sent'
+    assert w.ok('asha1', 'case.mine')['cases'][0]['referrals'][0]['label'] == 'sent'
+    w.ok('doc', 'doctor.open', short_id=sid)
+    it = w.ok('doc', 'doctor.inbox')['items'][0]
+    assert it['label'] == 'viewed' and it['viewed_at']
+    s = w.ok('asha1', 'referral.status', short_id=sid)
+    assert s['label'] == 'viewed' and s['viewed_at']
+    w.ok('doc', 'doctor.outcome', short_id=sid, status='seen_treated')
+    assert w.ok('doc', 'doctor.inbox')['items'] == []                       # completed ones leave the open list
+    done = w.ok('doc', 'doctor.inbox', done=True)['items']
+    assert len(done) == 1 and done[0]['label'] == 'completed' and done[0]['outcome'] == 'Seen and treated'
+    assert w.ok('asha1', 'referral.status', short_id=sid)['label'] == 'completed'
+    w.t = NOW + timedelta(days=40)
+    assert w.ok('doc', 'doctor.inbox', done=True)['items'] == []            # only the last 30 days

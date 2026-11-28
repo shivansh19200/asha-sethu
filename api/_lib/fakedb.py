@@ -11,7 +11,7 @@ UNIQUE = {
     'places': [],
 }
 HAS_ID = {'users', 'places', 'houses', 'people', 'cases', 'referrals', 'referral_cards', 'outcomes', 'consents',
-          'access_log', 'case_events'}
+          'access_log', 'case_events', 'scheduled_visits'}
 
 
 class Result:

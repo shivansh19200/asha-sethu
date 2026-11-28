@@ -9,7 +9,7 @@ import { T } from './strings'
 import { M } from './more'
 import { X } from './i18n'
 import LevelPill from './Pill'
-import { getFam, delFam, buildFile, parseFile, mergeRecords, saveFile, fileName, shownLevel, storageInfo, loadDemoFamilies } from './family'
+import { getFamReceived, delFam, buildFile, parseFile, mergeRecords, saveFile, fileName, shownLevel, storageInfo, loadDemoFamilies } from './family'
 import { Y, fmtBytes } from './i18n2'
 
 const SNAME = (lang) => Object.fromEntries(rules.signs.map((s) => [s.id, lang === 'hi' ? s.name_hi : s.name_en]))
@@ -26,7 +26,7 @@ export default function Family({ goToScreen, openCard }) {
   const [msg, setMsg] = useState(null)       // { kind: 'ok' | 'err', text }
   const [asking, setAsking] = useState(null) // record_id waiting for delete confirmation
   const pick = useRef(null)
-  const recs = getFam()
+  const recs = getFamReceived()
   const info = storageInfo()
   const demo = () => { const n = loadDemoFamilies(); setMsg({ kind: 'ok', text: y.demoLoaded(n) }); setTick(tick + 1) }
 

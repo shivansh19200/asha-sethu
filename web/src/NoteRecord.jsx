@@ -66,7 +66,7 @@ export default function NoteRecord({ visit, setVisit, goToScreen }) {
       // Logged-in ASHA: the visit belongs to a person in a house. Saved on the server, or queued on the phone and sent in order.
       const yes = visit.answers.filter((a) => a.answer === 'yes').map((a) => a.sign)
       const q = await queued('visit.save', {
-        client_id: cid.current, person_id: eco.personId, visit_type: eco.vtype, level,
+        client_id: cid.current, person_id: eco.personId, visit_type: eco.vtype, level, ...(eco.scheduleId ? { schedule_id: eco.scheduleId } : {}),
         signs: [...new Set([...visit.signs, ...yes])], answers: visit.answers.map(({ qid, answer }) => ({ qid, answer })),
         checklist_done: visit.checklistDone, unclear: visit.unclear, record: body.record
       })
@@ -78,7 +78,7 @@ export default function NoteRecord({ visit, setVisit, goToScreen }) {
     addRecent({ id: cid.current, code: r.code, level, patient, ts: Date.now(), sent: false, reached: false })
     const text = r.ok ? x.stepSaved : x.stepSavedPhone
     // Family copy: the same record, kept on this phone, that the family can export (A1).
-    addFam(makeRecord({ id: cid.current, code: r.code, patient, signs: visit.signs, answers: visit.answers, level, ageDays: totalDays, advised, demo: !!localStorage.getItem('demoMode'), ashaPhone: localStorage.getItem('ashaPhone') || '' }))
+    addFam({ ...makeRecord({ id: cid.current, code: r.code, patient, signs: visit.signs, answers: visit.answers, level, ageDays: totalDays, advised, demo: !!localStorage.getItem('demoMode'), ashaPhone: localStorage.getItem('ashaPhone') || '' }), own: true })
     setVisit((v) => ({
       ...v,
       clientId: cid.current,

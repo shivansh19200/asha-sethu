@@ -13,7 +13,7 @@ import { parseFile, mergeRecords } from './family'
 const MAX_SIDE = 1080
 // Reads a QR from an image source. For the camera we read only the square the person sees in the viewfinder
 // (the middle of the frame) at full resolution: shrinking the frame first makes a dense code unreadable.
-function decodeCanvas(cv, ctx, src, sw, sh, maxSide, crop) {
+export function decodeCanvas(cv, ctx, src, sw, sh, maxSide, crop) {
   const side = crop ? Math.min(sw, sh) : null
   const sx = crop ? Math.round((sw - side) / 2) : 0
   const sy = crop ? Math.round((sh - side) / 2) : 0

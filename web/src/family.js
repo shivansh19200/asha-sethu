@@ -24,6 +24,8 @@ const LEVELS = ['RED', 'AMBER', 'UNSURE', 'GREEN']
 const read = () => { try { const a = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a : [] } catch { return [] } }
 const write = (a) => { try { localStorage.setItem(KEY, JSON.stringify(a.slice(0, MAX_LOCAL))) } catch { /* storage full or blocked */ } }
 export const getFam = () => read().slice().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+// Copies the ASHA's own phone keeps of visits she saved are marked `own`; they are not shown on the family side.
+export const getFamReceived = () => getFam().filter((r) => !r.own)
 export const addFam = (rec) => write([rec, ...read().filter((x) => x.record_id !== rec.record_id)])
 export const delFam = (id) => write(read().filter((x) => x.record_id !== id))
 export const patchFam = (id, changes) => write(read().map((x) => (x.record_id === id ? { ...x, ...changes } : x)))

@@ -11,6 +11,7 @@ export default function Login({ onDone, onCancel }) {
   const e = E[getLang()]
   const [step, setStep] = useState('login')
   const [f, setF] = useState({ username: '', password: '', code: '' })
+  const [needCode, setNeedCode] = useState(false)
   const [pw, setPw] = useState({ old: '', next: '' })
   const [totp, setTotp] = useState(null)
   const [code, setCode] = useState('')
@@ -64,7 +65,7 @@ export default function Login({ onDone, onCancel }) {
           <h2>{e.signIn}</h2>
           <label>{e.username}<input autoComplete="username" autoCapitalize="none" value={f.username} onChange={set('username')} /></label>
           <label>{e.password}<input type="password" autoComplete="current-password" value={f.password} onChange={set('password')} /></label>
-          <label>{e.code}: 6 digits <span className="eco-hint">Doctors, supervisors and admins only. The number your authenticator app shows now. Not your password.</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={f.code} onChange={(ev) => setF({ ...f, code: ev.target.value.replace(/\D/g, '').slice(0, 6) })} /></label>
+          {needCode ? (<label>6-digit code from your authenticator app <span className="eco-hint">Not your password</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" value={f.code} onChange={(ev) => setF({ ...f, code: ev.target.value.replace(/\D/g, '').slice(0, 6) })} /></label>) : <button type="button" className="eco-link" onClick={() => setNeedCode(true)}>Doctor, supervisor or admin? Add your 6-digit code</button>}
           <button className="eco-primary" disabled={busy || !f.username || !f.password} onClick={submit}>{e.signIn}</button>
         </>
       )}

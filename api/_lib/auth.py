@@ -172,3 +172,14 @@ def user_from_token(db, token, now):
 def public_user(u):
     return {k: u.get(k) for k in ('id', 'username', 'role', 'display_name', 'place_id', 'facility_id', 'verified', 'demo')} | {
         'must_change': bool(u.get('must_change')), 'totp_needed': u['role'] in NEEDS_TOTP and not u.get('totp_confirmed')}
+
+
+TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'   # no look-alike characters (l, 1, i, o, 0)
+
+
+def generate_temp_password(n=12):
+    """A random one-time password for a new or reset account. Shown once to whoever creates it; the person must change it at first login."""
+    while True:
+        pw = ''.join(secrets.choice(TEMP_ALPHABET) for _ in range(n))
+        if check_policy(pw, second_factor=True) is None:
+            return pw
