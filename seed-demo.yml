@@ -1,0 +1,34 @@
+name: Seed demo data
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "seed (wipe old demo rows, then create) or wipe (remove demo rows only)"
+        default: seed
+        type: choice
+        options: [seed, wipe]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Run
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+        run: |
+          python scripts/seed_demo.py wipe
+          if [ "${{ inputs.action }}" = "seed" ]; then python scripts/seed_demo.py seed; fi
+      - name: Keep the accounts file (private, 1 day)
+        if: ${{ inputs.action == 'seed' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-accounts
+          path: scripts/.demo_accounts.json
+          retention-days: 1
+          include-hidden-files: true
